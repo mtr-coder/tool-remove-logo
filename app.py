@@ -86,7 +86,8 @@ st.markdown(
     }
 
     /* Nút bấm chuẩn Flat 3px */
-    div.stButton > button {
+    div.stButton > button,
+    div.stDownloadButton > button {
         border-radius: 3px !important;
         font-weight: 600 !important;
         font-size: 13px !important;
@@ -95,23 +96,35 @@ st.markdown(
     }
 
     /* Nút Primary (Vàng) */
-    div.stButton > button[kind="primary"] {
+    div.stButton > button[kind="primary"],
+    div.stButton > button[data-testid="baseButton-primary"],
+    div.stDownloadButton > button[kind="primary"],
+    div.stDownloadButton > button[data-testid="baseButton-primary"] {
         background-color: #fcd535 !important;
         color: #111111 !important;
         border: none !important;
     }
-    div.stButton > button[kind="primary"]:hover {
+    div.stButton > button[kind="primary"]:hover,
+    div.stButton > button[data-testid="baseButton-primary"]:hover,
+    div.stDownloadButton > button[kind="primary"]:hover,
+    div.stDownloadButton > button[data-testid="baseButton-primary"]:hover {
         background-color: #ffe054 !important;
         color: #000000 !important;
     }
 
     /* Nút Secondary (Đen xám) */
-    div.stButton > button[kind="secondary"] {
+    div.stButton > button[kind="secondary"],
+    div.stButton > button[data-testid="baseButton-secondary"],
+    div.stDownloadButton > button[kind="secondary"],
+    div.stDownloadButton > button[data-testid="baseButton-secondary"] {
         background-color: #24242c !important;
         color: #cccccc !important;
         border: 1px solid #33333d !important;
     }
-    div.stButton > button[kind="secondary"]:hover {
+    div.stButton > button[kind="secondary"]:hover,
+    div.stButton > button[data-testid="baseButton-secondary"]:hover,
+    div.stDownloadButton > button[kind="secondary"]:hover,
+    div.stDownloadButton > button[data-testid="baseButton-secondary"]:hover {
         background-color: #2e2e38 !important;
         color: #ffffff !important;
         border-color: #444452 !important;
@@ -345,23 +358,9 @@ with st.sidebar:
     st.markdown('<div class="title-label">Xóa logo</div>', unsafe_allow_html=True)
 
     # 2. Card hướng dẫn trực quan (SVG mô phỏng IconCardWidget)
-    svg_icon = """
-    <svg width="60" height="44" viewBox="0 0 60 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; margin-top:4px;">
-        <rect x="3" y="3" width="54" height="38" rx="2" stroke="#fcd535" stroke-width="1.8" stroke-dasharray="4 3" fill="rgba(252, 213, 53, 0.08)"/>
-        <line x1="30" y1="17" x2="30" y2="27" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/>
-        <line x1="25" y1="22" x2="35" y2="22" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/>
-        <polygon points="50,34 58,40 54,41 57,46 55,47 52,42 49,44" fill="#fcd535" stroke="#1c1c22" stroke-width="0.8"/>
-    </svg>
-    """
-    st.markdown(
-        f"""
-        <div class="instruction-card">
-            {svg_icon}
-            <p>Chọn một hoặc nhiều vùng bạn muốn<br>loại bỏ khỏi video của mình</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    svg_icon = '<svg width="60" height="44" viewBox="0 0 60 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; margin-top:4px;"><rect x="3" y="3" width="54" height="38" rx="2" stroke="#fcd535" stroke-width="1.8" stroke-dasharray="4 3" fill="rgba(252, 213, 53, 0.08)"/><line x1="30" y1="17" x2="30" y2="27" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><line x1="25" y1="22" x2="35" y2="22" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><polygon points="50,34 58,40 54,41 57,46 55,47 52,42 49,44" fill="#fcd535" stroke="#1c1c22" stroke-width="0.8"/></svg>'
+    card_html = f'<div class="instruction-card">{svg_icon}<p>Chọn một hoặc nhiều vùng bạn muốn<br>loại bỏ khỏi video của mình</p></div>'
+    st.markdown(card_html, unsafe_allow_html=True)
 
     # 3. Nhãn trạng thái số vùng
     num_regions = len(st.session_state.regions)
@@ -381,14 +380,14 @@ with st.sidebar:
 
         col_add, col_clear = st.columns(2)
         with col_add:
-            if st.button("+ Thêm vùng", kind="secondary", use_container_width=True, disabled=st.session_state.applied):
+            if st.button("+ Thêm vùng", type="secondary", use_container_width=True, disabled=st.session_state.applied):
                 new_w = max(60, int(vw * 0.15))
                 new_h = max(30, int(vh * 0.08))
                 st.session_state.regions.append([int(vw * 0.1), int(vh * 0.1), new_w, new_h])
                 st.rerun()
 
         with col_clear:
-            if st.button("Xóa hết vùng", kind="secondary", use_container_width=True, disabled=st.session_state.applied):
+            if st.button("Xóa hết vùng", type="secondary", use_container_width=True, disabled=st.session_state.applied):
                 st.session_state.regions = []
                 st.rerun()
 
@@ -421,7 +420,7 @@ with st.sidebar:
 
     with col_btn_cancel:
         btn_cancel_text = "Chỉnh sửa lại" if st.session_state.applied else "Hủy bỏ"
-        if st.button(btn_cancel_text, kind="secondary", use_container_width=True):
+        if st.button(btn_cancel_text, type="secondary", use_container_width=True):
             if st.session_state.applied:
                 st.session_state.applied = False
             else:
@@ -430,7 +429,7 @@ with st.sidebar:
 
     with col_btn_apply:
         btn_apply_text = "Xuất video" if st.session_state.applied else "Áp dụng"
-        if st.button(btn_apply_text, kind="primary", use_container_width=True):
+        if st.button(btn_apply_text, type="primary", use_container_width=True):
             if not st.session_state.temp_video_path or not st.session_state.video_info:
                 st.toast("Vui lòng tải video lên trước!", icon="⚠️")
             elif not st.session_state.regions:
@@ -595,6 +594,6 @@ if st.session_state.output_video_path and os.path.isfile(st.session_state.output
         data=video_bytes,
         file_name=out_filename,
         mime="video/mp4",
-        kind="primary",
+        type="primary",
         use_container_width=True,
     )
