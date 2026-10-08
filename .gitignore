@@ -1,0 +1,25 @@
+# Môi trường ảo Python
+venv/
+env/
+.venv/
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Bản build PyInstaller
+build/
+dist/
+*.spec
+
+# FFmpeg binary tải riêng
+ffmpeg/
+
+# Hệ điều hành & IDE
+.vscode/
+.idea/
+*.swp
+*.bak
+Thumbs.db
+Desktop.ini
