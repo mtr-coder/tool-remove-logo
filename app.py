@@ -259,27 +259,16 @@ if "output_video_path" not in st.session_state:
 if "current_sec" not in st.session_state:
     st.session_state.current_sec = 0.0
 
-# Tọa độ ô chọn mặc định
-if "box_x" not in st.session_state:
-    st.session_state.box_x = 30
-if "box_y" not in st.session_state:
-    st.session_state.box_y = 30
-if "box_w" not in st.session_state:
-    st.session_state.box_w = 200
-if "box_h" not in st.session_state:
-    st.session_state.box_h = 70
+# Danh sách các ô xóa logo trên video (ban đầu rỗng [])
+if "boxes" not in st.session_state:
+    st.session_state.boxes = []
 
-# Đồng bộ tọa độ nếu người dùng vừa kéo thả chuột trực tiếp trên video
-cropper_val = st.session_state.get("video_cropper_box")
-if cropper_val and isinstance(cropper_val, dict) and "x" in cropper_val:
-    cur_tuple = (int(cropper_val["x"]), int(cropper_val["y"]), int(cropper_val["w"]), int(cropper_val["h"]))
-    last_tuple = st.session_state.get("_last_cropper_sync")
-    if cur_tuple != last_tuple:
-        st.session_state._last_cropper_sync = cur_tuple
-        st.session_state.box_x = cur_tuple[0]
-        st.session_state.box_y = cur_tuple[1]
-        st.session_state.box_w = cur_tuple[2]
-        st.session_state.box_h = cur_tuple[3]
+
+# Đồng bộ danh sách ô từ component khi người dùng thao tác trên video
+cropper_val = st.session_state.get("video_cropper_component")
+if cropper_val and isinstance(cropper_val, dict) and "boxes" in cropper_val:
+    st.session_state.boxes = cropper_val["boxes"]
+
 
 
 
@@ -354,16 +343,11 @@ if uploaded_file is not None:
                 rotation=0, codec="h264", has_audio=True
             )
 
-        # Đặt vị trí mặc định ở góc trên bên trái (khu vực thường có logo như trong video mẫu)
-        vw = st.session_state.video_info.display_width
-        vh = st.session_state.video_info.display_height
-        st.session_state.box_w = max(100, int(vw * 0.22))
-        st.session_state.box_h = max(40, int(vh * 0.09))
-        st.session_state.box_x = max(20, int(vw * 0.03))
-        st.session_state.box_y = max(20, int(vh * 0.04))
-        st.session_state._last_cropper_sync = None
-        if "video_cropper_box" in st.session_state:
-            del st.session_state["video_cropper_box"]
+        # Ban đầu trên video chưa có vùng chọn nào (mặc định rỗng [])
+        st.session_state.boxes = []
+        if "video_cropper_component" in st.session_state:
+            del st.session_state["video_cropper_component"]
+
 
 
 
@@ -374,51 +358,39 @@ with st.sidebar:
     st.markdown('<div class="title-label">Xóa logo</div>', unsafe_allow_html=True)
 
     svg_icon = '<svg width="60" height="44" viewBox="0 0 60 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; margin-top:4px;"><rect x="3" y="3" width="54" height="38" rx="2" stroke="#fcd535" stroke-width="1.8" stroke-dasharray="4 3" fill="rgba(252, 213, 53, 0.08)"/><line x1="30" y1="17" x2="30" y2="27" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><line x1="25" y1="22" x2="35" y2="22" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><polygon points="50,34 58,40 54,41 57,46 55,47 52,42 49,44" fill="#fcd535" stroke="#1c1c22" stroke-width="0.8"/></svg>'
-    card_html = f'<div class="instruction-card">{svg_icon}<p>Chọn vị trí và điều chỉnh ô<br>để làm mờ logo trên video</p></div>'
+    card_html = f'<div class="instruction-card">{svg_icon}<p>Bấm hoặc kéo chuột trên video<br>để tạo các ô xóa logo</p></div>'
     st.markdown(card_html, unsafe_allow_html=True)
 
+    num_boxes = len(st.session_state.boxes)
+
     if st.session_state.applied:
-        st.markdown('<div class="count-label-applied">Đã áp dụng xóa logo</div>', unsafe_allow_html=True)
-    elif st.session_state.video_info:
-        st.markdown('<div class="count-label-active">Đang chọn: 1 ô logo</div>', unsafe_allow_html=True)
-    else:
+        st.markdown(f'<div class="count-label-applied">Đã áp dụng xóa {num_boxes} ô logo</div>', unsafe_allow_html=True)
+    elif not st.session_state.video_info:
         st.markdown('<div class="count-label-none">Chưa chọn video nào</div>', unsafe_allow_html=True)
+    elif num_boxes == 0:
+        st.markdown('<div class="count-label-none">Chưa có ô xóa logo nào<br><span style="font-size:12px; color:#888899;">(Bấm hoặc kéo chuột lên video để tạo)</span></div>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="count-label-active">Đang chọn: {num_boxes} ô logo</div>', unsafe_allow_html=True)
 
-    # Bộ điều chỉnh ô trực quan (khi chưa áp dụng và có video)
-    if st.session_state.video_info and not st.session_state.applied:
-        vw = st.session_state.video_info.display_width
-        vh = st.session_state.video_info.display_height
+        # Hiển thị danh sách các ô đã chọn
+        for idx, b in enumerate(st.session_state.boxes):
+            bw = int(b.get("w", 0))
+            bh = int(b.get("h", 0))
+            st.markdown(
+                f"<div style='background:#1b1b22; border:1px solid #282833; border-radius:3px; padding:6px 10px; margin-bottom:6px; font-size:12px; display:flex; justify-content:space-between; align-items:center;'>"
+                f"<span style='color:#fcd535; font-weight:600;'>Ô {idx + 1}</span>"
+                f"<span style='color:#aaaaaa;'>{bw} × {bh} px</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
 
-        st.markdown("<p style='color:#aaaaaa; font-size:12px; margin-bottom:4px; font-weight:600;'>VỊ TRÍ NHANH:</p>", unsafe_allow_html=True)
-        cp1, cp2 = st.columns(2)
-        with cp1:
-            if st.button("↖ Góc trên-trái", type="secondary", use_container_width=True):
-                st.session_state.box_x = int(vw * 0.03)
-                st.session_state.box_y = int(vh * 0.04)
-                st.session_state.box_w = int(vw * 0.25)
-                st.session_state.box_h = int(vh * 0.09)
-            if st.button("▬ Phụ đề dưới", type="secondary", use_container_width=True):
-                st.session_state.box_x = int(vw * 0.15)
-                st.session_state.box_y = int(vh * 0.82)
-                st.session_state.box_w = int(vw * 0.70)
-                st.session_state.box_h = int(vh * 0.12)
-        with cp2:
-            if st.button("↗ Góc trên-phải", type="secondary", use_container_width=True):
-                st.session_state.box_w = int(vw * 0.25)
-                st.session_state.box_h = int(vh * 0.09)
-                st.session_state.box_x = int(vw * 0.72)
-                st.session_state.box_y = int(vh * 0.04)
-            if st.button("↘ Góc dưới-phải", type="secondary", use_container_width=True):
-                st.session_state.box_w = int(vw * 0.25)
-                st.session_state.box_h = int(vh * 0.09)
-                st.session_state.box_x = int(vw * 0.72)
-                st.session_state.box_y = int(vh * 0.85)
-
-        st.markdown("<p style='color:#aaaaaa; font-size:12px; margin-top:10px; margin-bottom:4px; font-weight:600;'>ĐIỀU CHỈNH Ô TRỰC QUAN:</p>", unsafe_allow_html=True)
-        st.session_state.box_x = st.slider("Vị trí: Trái ↔ Phải", 0, max(1, vw - 20), int(st.session_state.box_x), step=2)
-        st.session_state.box_y = st.slider("Vị trí: Lên ↕ Xuống", 0, max(1, vh - 20), int(st.session_state.box_y), step=2)
-        st.session_state.box_w = st.slider("Kích thước: Chiều rộng", 20, max(20, vw - st.session_state.box_x), int(st.session_state.box_w), step=2)
-        st.session_state.box_h = st.slider("Kích thước: Chiều cao", 15, max(15, vh - st.session_state.box_y), int(st.session_state.box_h), step=2)
+        if not st.session_state.applied:
+            st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
+            if st.button("✕ Xóa tất cả các ô", type="secondary", use_container_width=True):
+                st.session_state.boxes = []
+                if "video_cropper_component" in st.session_state:
+                    del st.session_state["video_cropper_component"]
+                st.rerun()
 
     st.markdown("<div style='height: 30px;'></div>", unsafe_allow_html=True)
 
@@ -430,6 +402,7 @@ with st.sidebar:
         if st.button(btn_cancel_text, type="secondary", use_container_width=True):
             st.session_state.applied = False
             st.session_state.output_video_path = None
+            st.rerun()
 
     with col_btn_apply:
         btn_apply_text = "Xuất video" if st.session_state.applied else "Áp dụng"
@@ -437,12 +410,15 @@ with st.sidebar:
             if not st.session_state.temp_video_path or not st.session_state.video_info:
                 st.toast("Vui lòng tải video lên trước!", icon="⚠️")
             elif not st.session_state.applied:
-                # Bước 1: Áp dụng và tạo video đã xóa logo
-                st.session_state.applied = True
-                st.session_state.trigger_render = True
+                if len(st.session_state.boxes) == 0:
+                    st.toast("Vui lòng bấm hoặc kéo chuột trên video để tạo ít nhất 1 ô xóa logo!", icon="⚠️")
+                else:
+                    st.session_state.applied = True
+                    st.session_state.trigger_render = True
+                    st.rerun()
             else:
-                # Bước 2: Chuẩn bị xuất video
                 st.session_state.trigger_export = True
+
 
 
 # ==============================================================================
@@ -462,16 +438,15 @@ else:
     info = st.session_state.video_info
     video_path = st.session_state.temp_video_path
 
-    # Tọa độ ô hiện tại
-    region = (
-        int(st.session_state.box_x),
-        int(st.session_state.box_y),
-        int(st.session_state.box_w),
-        int(st.session_state.box_h),
-    )
+    # Danh sách các vùng logo thực tế cần xóa
+    regions = [
+        (int(b["x"]), int(b["y"]), int(b["w"]), int(b["h"]))
+        for b in st.session_state.boxes
+        if b.get("w", 0) > 0 and b.get("h", 0) > 0
+    ]
 
     # --------------------------------------------------------------------------
-    # TRƯỜNG HỢP 1: KHI CHƯA ÁP DỤNG -> XEM KHUNG HÌNH TRỰC QUAN & LÀM MỜ TỨC THÌ
+    # TRƯỜNG HỢP 1: KHI CHƯA ÁP DỤNG -> XEM KHUNG HÌNH TRỰC QUAN & KÉO THẢ NHIỀU Ô
     # --------------------------------------------------------------------------
     if not st.session_state.applied:
         # Đọc khung hình tại giây đã chọn
@@ -498,18 +473,13 @@ else:
         else:
             img_b64 = ""
 
-        # HIỂN THỊ TRỰC TIẾP TRÊN VIDEO: CHO PHÉP KÉO THẢ, DI CHUYỂN, RESIZE Ô XÓA LOGO BẰNG CHUỘT
+        # HIỂN THỊ TRỰC TIẾP TRÊN VIDEO: BẤM TẠO NHIỀU Ô, KÉO THẢ, DI CHUYỂN, RESIZE Ô XÓA LOGO
         _video_cropper(
             image_data=img_b64,
-            box={
-                "x": int(st.session_state.box_x),
-                "y": int(st.session_state.box_y),
-                "w": int(st.session_state.box_w),
-                "h": int(st.session_state.box_h),
-            },
+            boxes=st.session_state.boxes,
             video_width=info.display_width,
             video_height=info.display_height,
-            key="video_cropper_box",
+            key="video_cropper_component",
         )
 
         # Thanh timeline trượt chọn giây bên dưới khung hình
@@ -553,11 +523,12 @@ else:
                     info=st.session_state.video_info,
                     input_path=st.session_state.temp_video_path,
                     output_path=out_path,
-                    regions=[region],
+                    regions=regions,
                     encoder="libx264",
                     crf=18,
                     use_nvenc=False,
                 )
+
 
                 prog = st.progress(0)
                 stat = st.empty()
