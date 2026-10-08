@@ -340,23 +340,12 @@ if uploaded_file is not None:
 # ==============================================================================
 with st.sidebar:
     # 1. Tiêu đề
-    st.markdown('<div class="title-label">Xóa logo</div>', unsafe_allow_html=True)
+    st.markdown('<div class="title-label" style="text-align: center;">Xóa logo</div>', unsafe_allow_html=True)
 
     # 2. Card hướng dẫn trực quan
     svg_icon = '<svg width="60" height="44" viewBox="0 0 60 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; margin-top:4px;"><rect x="3" y="3" width="54" height="38" rx="2" stroke="#fcd535" stroke-width="1.8" stroke-dasharray="4 3" fill="rgba(252, 213, 53, 0.08)"/><line x1="30" y1="17" x2="30" y2="27" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><line x1="25" y1="22" x2="35" y2="22" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><polygon points="50,34 58,40 54,41 57,46 55,47 52,42 49,44" fill="#fcd535" stroke="#1c1c22" stroke-width="0.8"/></svg>'
     card_html = f'<div class="instruction-card">{svg_icon}<p>Chọn một hoặc nhiều vùng bạn muốn<br>loại bỏ khỏi video của mình</p></div>'
     st.markdown(card_html, unsafe_allow_html=True)
-
-    # 3. Nhãn trạng thái số vùng
-    num_regions = len(st.session_state.regions)
-    if st.session_state.applied:
-        st.markdown(f'<div class="count-label-applied">Đã áp dụng xóa {num_regions} vùng logo</div>', unsafe_allow_html=True)
-    elif num_regions == 0:
-        st.markdown('<div class="count-label-none">Chưa chọn vùng nào</div>', unsafe_allow_html=True)
-    elif num_regions == 1:
-        st.markdown('<div class="count-label-active">Đã chọn: 1 vùng logo</div>', unsafe_allow_html=True)
-    else:
-        st.markdown(f'<div class="count-label-active">Đã chọn: {num_regions} vùng logo</div>', unsafe_allow_html=True)
 
     # Khoảng trống đẩy 2 nút xuống dưới đáy giống app desktop
     st.markdown("<div style='height: 140px;'></div>", unsafe_allow_html=True)
@@ -434,40 +423,42 @@ else:
 
     # CHẾ ĐỘ 1: KÉO CHUỘT VẼ TRỰC TIẾP TRÊN KHUNG HÌNH (KHI CHƯA ÁP DỤNG)
     if not st.session_state.applied:
+        canvas_success = False
         if CANVAS_AVAILABLE:
-            canvas_result = st_canvas(
-                fill_color="rgba(252, 213, 53, 0.22)",  # Phủ vàng mờ
-                stroke_width=2,
-                stroke_color="#fcd535",                 # Viền vàng sang trọng
-                background_image=pil_resized,
-                update_streamlit=True,
-                height=disp_h,
-                width=disp_w,
-                drawing_mode="rect",                    # Chế độ kéo chuột vẽ hình chữ nhật
-                display_toolbar=False,                  # Ẩn thanh công cụ phụ, giữ giao diện sạch sẽ
-                key=f"canvas_draw_{st.session_state.canvas_key_id}",
-            )
+            try:
+                canvas_result = st_canvas(
+                    fill_color="rgba(252, 213, 53, 0.22)",  # Phủ vàng mờ
+                    stroke_width=2,
+                    stroke_color="#fcd535",                 # Viền vàng sang trọng
+                    background_image=pil_resized,
+                    update_streamlit=True,
+                    height=disp_h,
+                    width=disp_w,
+                    drawing_mode="rect",                    # Chế độ kéo chuột vẽ hình chữ nhật
+                    display_toolbar=False,                  # Ẩn thanh công cụ phụ, giữ giao diện sạch sẽ
+                    key=f"canvas_draw_{st.session_state.canvas_key_id}",
+                )
 
-            # Cập nhật danh sách vùng chọn từ các hình chữ nhật người dùng vẽ
-            if canvas_result.json_data is not None:
-                objects = canvas_result.json_data.get("objects", [])
-                extracted = []
-                for obj in objects:
-                    if obj.get("type") == "rect":
-                        ox = int(obj["left"] / scale)
-                        oy = int(obj["top"] / scale)
-                        ow = int((obj["width"] * obj.get("scaleX", 1.0)) / scale)
-                        oh = int((obj["height"] * obj.get("scaleY", 1.0)) / scale)
-                        if ow > 4 and oh > 4:
-                            extracted.append((ox, oy, ow, oh))
+                # Cập nhật danh sách vùng chọn từ các hình chữ nhật người dùng vẽ
+                if canvas_result and canvas_result.json_data is not None:
+                    objects = canvas_result.json_data.get("objects", [])
+                    extracted = []
+                    for obj in objects:
+                        if obj.get("type") == "rect":
+                            ox = int(obj["left"] / scale)
+                            oy = int(obj["top"] / scale)
+                            ow = int((obj["width"] * obj.get("scaleX", 1.0)) / scale)
+                            oh = int((obj["height"] * obj.get("scaleY", 1.0)) / scale)
+                            if ow > 4 and oh > 4:
+                                extracted.append((ox, oy, ow, oh))
 
-                if extracted != st.session_state.regions:
                     st.session_state.regions = extracted
-                    st.rerun()
-        else:
-            # Fallback nếu thiếu thư viện canvas
+                canvas_success = True
+            except Exception:
+                canvas_success = False
+
+        if not canvas_success:
             st.image(pil_resized, use_column_width=True)
-            st.info("💡 Bạn có thể kéo thả chuột chọn vùng khi đã cài `streamlit-drawable-canvas`.")
 
     # CHẾ ĐỘ 2: ĐÃ ÁP DỤNG -> HIỂN THỊ KẾT QUẢ ĐÃ XÓA LOGO BẰNG BILINEAR BORDER INTERPOLATION
     else:
