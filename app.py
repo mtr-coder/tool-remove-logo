@@ -284,8 +284,8 @@ if not ffmpeg_path:
 col_title, col_upload = st.columns([3, 2])
 
 with col_title:
-    if st.session_state.video_info and st.session_state.temp_video_path:
-        fname = os.path.basename(st.session_state.temp_video_path)
+    if st.session_state.video_info and st.session_state.get("saved_file_name"):
+        fname = st.session_state.saved_file_name
         st.markdown(f'<div class="video-title-bar">Tệp đang mở: <b>{fname}</b></div>', unsafe_allow_html=True)
     else:
         st.markdown('<div class="video-title-bar">Chưa chọn tệp video nào</div>', unsafe_allow_html=True)
@@ -297,11 +297,20 @@ with col_upload:
         label_visibility="collapsed",
     )
 
-# Khi người dùng chọn video mới
+# Khi người dùng chọn video mới (chỉ xử lý 1 lần duy nhất, tránh vòng lặp rerun)
 if uploaded_file is not None:
     current_name = getattr(uploaded_file, "name", "uploaded_video.mp4")
-    if (st.session_state.temp_video_path is None or
-            os.path.basename(st.session_state.temp_video_path) != current_name):
+    if st.session_state.get("saved_file_name") != current_name:
+        st.session_state.saved_file_name = current_name
+
+        # Dọn file tạm cũ
+        old_temp = st.session_state.get("temp_video_path")
+        if old_temp and os.path.isfile(old_temp):
+            try:
+                os.unlink(old_temp)
+            except Exception:
+                pass
+
         tfile = tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(current_name)[1])
         tfile.write(uploaded_file.read())
         tfile.flush()
@@ -311,7 +320,8 @@ if uploaded_file is not None:
         st.session_state.applied = False
         st.session_state.output_video_path = None
         st.session_state.regions = []
-        st.session_state.canvas_key_id += 1
+        st.session_state.canvas_key_id = 1
+        st.session_state.current_slider_sec = 0.0
 
         # Đọc thông số video
         if ffprobe_path:
@@ -490,8 +500,6 @@ else:
         )
         if abs(new_sec - current_sec) > 0.05:
             st.session_state.current_slider_sec = new_sec
-            st.session_state.canvas_key_id += 1
-            st.rerun()
 
     with col_time_txt:
         cur_m, cur_s = divmod(int(current_sec), 60)
