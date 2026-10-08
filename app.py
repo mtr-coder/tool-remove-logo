@@ -1,6 +1,5 @@
 """mtr-remove-logo-video - Ứng dụng Web Streamlit xóa logo / watermark video.
-Giao diện được thiết kế chuẩn xác theo phong cách Đen - Vàng tối giản hiện đại của ứng dụng Desktop.
-Sẵn sàng deploy 1-click lên Streamlit Cloud.
+Giao diện và thao tác kéo thả chuột chọn vùng trực tiếp trên video y hệt 100% ứng dụng Desktop.
 """
 
 import os
@@ -13,15 +12,23 @@ from typing import List, Tuple
 
 import cv2
 import numpy as np
+from PIL import Image
 import streamlit as st
+
+# Thư viện vẽ trực tiếp trên canvas bằng chuột
+try:
+    from streamlit_drawable_canvas import st_canvas
+    CANVAS_AVAILABLE = True
+except ImportError:
+    CANVAS_AVAILABLE = False
 
 from core.ffmpeg_utils import find_ffmpeg, creation_flags
 from core.probe import probe_video, VideoInfo
-from core.processor import build_multi_delogo_cmd, rotate_frame, read_frame_at
+from core.processor import build_multi_delogo_cmd, read_frame_at
 
 
 # ==============================================================================
-# CẤU HÌNH TRANG & GIAO DIỆN STREAMLIT
+# 1. CẤU HÌNH TRANG & GIAO DIỆN STREAMLIT
 # ==============================================================================
 st.set_page_config(
     page_title="mtr-remove-logo-video",
@@ -30,7 +37,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Custom CSS phong cách Đen - Vàng (Yellow-Black Modern Design) chuẩn xác
+# Custom CSS phong cách Đen - Vàng (Yellow-Black Modern Design) chuẩn xác như app desktop
 st.markdown(
     """
     <style>
@@ -41,7 +48,6 @@ st.markdown(
         font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, "Roboto", sans-serif;
     }
 
-    /* Ẩn bớt các thanh header/footer mặc định của Streamlit */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
     header {visibility: hidden;}
@@ -50,8 +56,8 @@ st.markdown(
     section[data-testid="stSidebar"] {
         background-color: #16161a;
         border-right: 1px solid #23232a;
-        min-width: 320px;
-        max-width: 360px;
+        min-width: 300px;
+        max-width: 340px;
     }
     section[data-testid="stSidebar"] .block-container {
         padding-top: 1.5rem;
@@ -75,14 +81,36 @@ st.markdown(
         border-radius: 4px;
         padding: 20px 14px;
         text-align: center;
-        margin-bottom: 1rem;
+        margin-bottom: 1.2rem;
     }
     .instruction-card p {
         color: #b0b0b8;
         font-size: 13px;
         line-height: 1.4;
-        margin-top: 10px;
+        margin-top: 12px;
         margin-bottom: 0px;
+    }
+
+    /* Nhãn trạng thái số vùng */
+    .count-label-none {
+        color: #888888;
+        font-size: 13px;
+        text-align: center;
+        margin-bottom: 1rem;
+    }
+    .count-label-active {
+        color: #fcd535;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: center;
+        margin-bottom: 1rem;
+    }
+    .count-label-applied {
+        color: #4cd964;
+        font-size: 13px;
+        font-weight: 700;
+        text-align: center;
+        margin-bottom: 1rem;
     }
 
     /* Nút bấm chuẩn Flat 3px */
@@ -144,34 +172,34 @@ st.markdown(
         font-weight: 500;
     }
 
-    /* Tên video trên Top bar */
+    /* Top bar */
     .video-title-bar {
         font-size: 14px;
         color: #888899;
         font-weight: 500;
-        padding-top: 6px;
+        padding-top: 8px;
     }
 
-    /* Nhãn trạng thái số vùng */
-    .count-label-none {
-        color: #888888;
-        font-size: 13px;
-        text-align: center;
-        margin-bottom: 1rem;
+    /* Đổi màu thanh trượt Slider sang màu Vàng #fcd535 */
+    div[data-baseweb="slider"] div[role="slider"] {
+        background-color: #fcd535 !important;
+        border-color: #fcd535 !important;
     }
-    .count-label-active {
-        color: #fcd535;
-        font-size: 13px;
-        font-weight: 600;
-        text-align: center;
-        margin-bottom: 1rem;
+    div[data-baseweb="slider"] div[data-testid="stSliderTickBar"] {
+        background: #2b2b36 !important;
     }
-    .count-label-applied {
-        color: #4cd964;
-        font-size: 13px;
-        font-weight: 700;
-        text-align: center;
-        margin-bottom: 1rem;
+    div[data-baseweb="slider"] div:nth-child(1) div:nth-child(1) {
+        background: #fcd535 !important;
+    }
+
+    /* Khung canvas căn giữa */
+    div[data-testid="stCanvas"] {
+        margin: 0 auto;
+        display: flex;
+        justify-content: center;
+        border: 1px solid #23232a;
+        border-radius: 4px;
+        background-color: #0b0b0e;
     }
     </style>
     """,
@@ -180,7 +208,7 @@ st.markdown(
 
 
 # ==============================================================================
-# HÀM THUẬT TOÁN XÓA LOGO NỘI SUY VIỀN (BILINEAR BORDER INTERPOLATION)
+# 2. THUẬT TOÁN XÓA LOGO NỘI SUY VIỀN (BILINEAR BORDER INTERPOLATION)
 # ==============================================================================
 def apply_border_interpolation(frame: np.ndarray, regions: List[Tuple[int, int, int, int]]) -> np.ndarray:
     """Thuật toán chuẩn 123Apps: Bilinear Border Interpolation.
@@ -224,45 +252,11 @@ def apply_border_interpolation(frame: np.ndarray, regions: List[Tuple[int, int, 
     return display_frame
 
 
-def draw_preview_boxes(frame: np.ndarray, regions: List[Tuple[int, int, int, int]]) -> np.ndarray:
-    """Vẽ viền vàng nét đứt + 4 góc neo + lớp phủ trong suốt mô phỏng canvas desktop."""
-    img = frame.copy()
-    h, w = img.shape[:2]
-    yellow_bgr = (53, 213, 252)  # #fcd535 trong OpenCV BGR
-
-    for i, (rx, ry, rw, rh) in enumerate(regions):
-        x1 = max(0, int(rx))
-        y1 = max(0, int(ry))
-        x2 = min(w, int(rx + rw))
-        y2 = min(h, int(ry + rh))
-
-        # Phủ vàng mờ trong suốt
-        overlay = img.copy()
-        cv2.rectangle(overlay, (x1, y1), (x2, y2), yellow_bgr, -1)
-        cv2.addWeighted(overlay, 0.18, img, 0.82, 0, img)
-
-        # Viền vàng nét liền
-        cv2.rectangle(img, (x1, y1), (x2, y2), yellow_bgr, 2)
-
-        # 4 điểm neo góc
-        corners = [(x1, y1), (x2, y1), (x1, y2), (x2, y2)]
-        for c in corners:
-            cv2.circle(img, c, 4, yellow_bgr, -1)
-            cv2.circle(img, c, 5, (0, 0, 0), 1)
-
-        # Nhãn vùng
-        label = f"Vung {i + 1}"
-        cv2.putText(img, label, (x1 + 4, max(y1 - 6, 16)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3)
-        cv2.putText(img, label, (x1 + 4, max(y1 - 6, 16)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, yellow_bgr, 1)
-
-    return img
-
-
 # ==============================================================================
-# KHỞI TẠO SESSION STATE
+# 3. SESSION STATE
 # ==============================================================================
 if "regions" not in st.session_state:
-    st.session_state.regions = []  # Danh sách [ [x, y, w, h], ... ]
+    st.session_state.regions = []  # Danh sách [(x, y, w, h), ...]
 if "applied" not in st.session_state:
     st.session_state.applied = False
 if "temp_video_path" not in st.session_state:
@@ -271,20 +265,21 @@ if "video_info" not in st.session_state:
     st.session_state.video_info = None
 if "output_video_path" not in st.session_state:
     st.session_state.output_video_path = None
+if "canvas_key_id" not in st.session_state:
+    st.session_state.canvas_key_id = 0
 
 
 # ==============================================================================
-# TÌM KIẾM FFMPEG
+# 4. TÌM KIẾM FFMPEG
 # ==============================================================================
 ffmpeg_path, ffprobe_path = find_ffmpeg()
 if not ffmpeg_path:
-    # Thử tìm trực tiếp trong PATH hệ thống (đặc biệt trên Streamlit Cloud Linux)
     ffmpeg_path = shutil.which("ffmpeg")
     ffprobe_path = shutil.which("ffprobe")
 
 
 # ==============================================================================
-# KHU VỰC CHÍNH (MAIN AREA - BÊN PHẢI)
+# 5. KHU VỰC CHÍNH: TOP BAR
 # ==============================================================================
 col_title, col_upload = st.columns([3, 2])
 
@@ -302,12 +297,11 @@ with col_upload:
         label_visibility="collapsed",
     )
 
-# Xử lý khi có video tải lên
+# Khi người dùng chọn video mới
 if uploaded_file is not None:
     current_name = getattr(uploaded_file, "name", "uploaded_video.mp4")
     if (st.session_state.temp_video_path is None or
             os.path.basename(st.session_state.temp_video_path) != current_name):
-        # Lưu ra thư mục tạm
         tfile = tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(current_name)[1])
         tfile.write(uploaded_file.read())
         tfile.flush()
@@ -316,8 +310,10 @@ if uploaded_file is not None:
         st.session_state.temp_video_path = tfile.name
         st.session_state.applied = False
         st.session_state.output_video_path = None
+        st.session_state.regions = []
+        st.session_state.canvas_key_id += 1
 
-        # Đọc thông tin video
+        # Đọc thông số video
         if ffprobe_path:
             try:
                 st.session_state.video_info = probe_video(ffprobe_path, tfile.name)
@@ -325,7 +321,6 @@ if uploaded_file is not None:
                 st.session_state.video_info = None
 
         if not st.session_state.video_info:
-            # Fallback qua OpenCV
             cap = cv2.VideoCapture(tfile.name)
             vw = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 1280
             vh = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 720
@@ -339,25 +334,15 @@ if uploaded_file is not None:
                 rotation=0, codec="h264", has_audio=True
             )
 
-        # Mặc định thêm 1 vùng chọn ở góc trên bên phải nếu chưa có
-        if not st.session_state.regions:
-            vw = st.session_state.video_info.display_width
-            vh = st.session_state.video_info.display_height
-            def_w = max(80, int(vw * 0.16))
-            def_h = max(35, int(vh * 0.08))
-            def_x = max(10, vw - def_w - 20)
-            def_y = 20
-            st.session_state.regions = [[def_x, def_y, def_w, def_h]]
-
 
 # ==============================================================================
-# SIDEBAR BÊN TRÁI (GIỐNG HỆT GIAO DIỆN APP)
+# 6. SIDEBAR BÊN TRÁI (TỐI GIẢN Y HỆT APP DESKTOP - KHÔNG CÓ SLIDER TỌA ĐỘ)
 # ==============================================================================
 with st.sidebar:
     # 1. Tiêu đề
     st.markdown('<div class="title-label">Xóa logo</div>', unsafe_allow_html=True)
 
-    # 2. Card hướng dẫn trực quan (SVG mô phỏng IconCardWidget)
+    # 2. Card hướng dẫn trực quan
     svg_icon = '<svg width="60" height="44" viewBox="0 0 60 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; margin-top:4px;"><rect x="3" y="3" width="54" height="38" rx="2" stroke="#fcd535" stroke-width="1.8" stroke-dasharray="4 3" fill="rgba(252, 213, 53, 0.08)"/><line x1="30" y1="17" x2="30" y2="27" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><line x1="25" y1="22" x2="35" y2="22" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><polygon points="50,34 58,40 54,41 57,46 55,47 52,42 49,44" fill="#fcd535" stroke="#1c1c22" stroke-width="0.8"/></svg>'
     card_html = f'<div class="instruction-card">{svg_icon}<p>Chọn một hoặc nhiều vùng bạn muốn<br>loại bỏ khỏi video của mình</p></div>'
     st.markdown(card_html, unsafe_allow_html=True)
@@ -373,49 +358,10 @@ with st.sidebar:
     else:
         st.markdown(f'<div class="count-label-active">Đã chọn: {num_regions} vùng logo</div>', unsafe_allow_html=True)
 
-    # 4. Quản lý danh sách vùng chọn
-    if st.session_state.video_info:
-        vw = st.session_state.video_info.display_width
-        vh = st.session_state.video_info.display_height
+    # Khoảng trống đẩy 2 nút xuống dưới đáy giống app desktop
+    st.markdown("<div style='height: 140px;'></div>", unsafe_allow_html=True)
 
-        col_add, col_clear = st.columns(2)
-        with col_add:
-            if st.button("+ Thêm vùng", type="secondary", use_container_width=True, disabled=st.session_state.applied):
-                new_w = max(60, int(vw * 0.15))
-                new_h = max(30, int(vh * 0.08))
-                st.session_state.regions.append([int(vw * 0.1), int(vh * 0.1), new_w, new_h])
-                st.rerun()
-
-        with col_clear:
-            if st.button("Xóa hết vùng", type="secondary", use_container_width=True, disabled=st.session_state.applied):
-                st.session_state.regions = []
-                st.rerun()
-
-        # Danh sách chi tiết các vùng (Slider điều chỉnh tọa độ trực quan)
-        if not st.session_state.applied and len(st.session_state.regions) > 0:
-            with st.expander("Chỉnh tọa độ vùng chọn", expanded=True):
-                for idx, r in enumerate(st.session_state.regions):
-                    st.markdown(f"**Vùng {idx + 1}**")
-                    c_x, c_y = st.columns(2)
-                    with c_x:
-                        r[0] = st.slider(f"X (trái) #{idx+1}", 0, max(1, vw - 10), int(r[0]), step=2, key=f"rx_{idx}")
-                    with c_y:
-                        r[1] = st.slider(f"Y (trên) #{idx+1}", 0, max(1, vh - 10), int(r[1]), step=2, key=f"ry_{idx}")
-
-                    c_w, c_h = st.columns(2)
-                    with c_w:
-                        r[2] = st.slider(f"Rộng #{idx+1}", 10, max(10, vw - r[0]), int(r[2]), step=2, key=f"rw_{idx}")
-                    with c_h:
-                        r[3] = st.slider(f"Cao #{idx+1}", 10, max(10, vh - r[1]), int(r[3]), step=2, key=f"rh_{idx}")
-
-                    if st.button(f"Xóa Vùng {idx + 1}", key=f"del_{idx}"):
-                        st.session_state.regions.pop(idx)
-                        st.rerun()
-                    st.divider()
-
-    st.markdown("<br>", unsafe_allow_html=True)
-
-    # 5. Hai nút bấm dưới cùng: [ Hủy bỏ ] và [ Áp dụng ] / [ Xuất video ]
+    # 4. Hai nút bấm dưới cùng: [ Hủy bỏ ] và [ Áp dụng ] / [ Xuất video ]
     col_btn_cancel, col_btn_apply = st.columns(2)
 
     with col_btn_cancel:
@@ -425,6 +371,7 @@ with st.sidebar:
                 st.session_state.applied = False
             else:
                 st.session_state.regions = []
+                st.session_state.canvas_key_id += 1
             st.rerun()
 
     with col_btn_apply:
@@ -433,21 +380,21 @@ with st.sidebar:
             if not st.session_state.temp_video_path or not st.session_state.video_info:
                 st.toast("Vui lòng tải video lên trước!", icon="⚠️")
             elif not st.session_state.regions:
-                st.toast("Vui lòng chọn ít nhất 1 vùng logo!", icon="⚠️")
+                st.toast("Vui lòng dùng chuột kéo chọn ít nhất 1 vùng logo trên video!", icon="⚠️")
             elif not st.session_state.applied:
-                # Bước 1: Áp dụng xem trước
+                # Bước 1: Áp dụng xóa logo xem trước
                 st.session_state.applied = True
                 st.rerun()
             else:
-                # Bước 2: Xuất video hoàn chỉnh
+                # Bước 2: Bắt đầu xuất video
                 st.session_state.trigger_export = True
 
 
 # ==============================================================================
-# KHUNG HIỂN THỊ VIDEO & CANVAS XEM TRƯỚC
+# 7. KHUNG VIDEO & CANVAS KÉO THẢ CHUỘT TRỰC TIẾP TRÊN KHUNG HÌNH
 # ==============================================================================
 if not st.session_state.temp_video_path or not st.session_state.video_info:
-    # Chưa tải video -> Hiển thị khung rỗng phong cách tối giản
+    # Chưa tải video -> Hiển thị khung rỗng
     st.markdown(
         """
         <div class="empty-canvas">
@@ -460,22 +407,12 @@ else:
     info = st.session_state.video_info
     video_path = st.session_state.temp_video_path
 
-    # Thanh trượt dòng thời gian Timeline
-    current_sec = st.slider(
-        "Dòng thời gian (giây)",
-        min_value=0.0,
-        max_value=max(0.1, float(round(info.duration, 1))),
-        value=0.0,
-        step=0.1,
-        format="%.1fs",
-        label_visibility="collapsed",
-    )
+    # Đọc khung hình tại thời điểm đang chọn
+    current_sec = st.session_state.get("current_slider_sec", 0.0)
 
-    # Đọc khung hình tại giây đã chọn
     try:
         frame_bgr = read_frame_at(video_path, current_sec, info.rotation)
     except Exception:
-        # Fallback đọc bằng OpenCV thông thường
         cap = cv2.VideoCapture(video_path)
         cap.set(cv2.CAP_PROP_POS_MSEC, current_sec * 1000.0)
         ok, frame_bgr = cap.read()
@@ -483,31 +420,104 @@ else:
         if not ok or frame_bgr is None:
             frame_bgr = np.zeros((info.display_height, info.display_width, 3), dtype=np.uint8)
 
-    # Xử lý hiển thị khung hình xem trước
-    regions_tuples = [(int(r[0]), int(r[1]), int(r[2]), int(r[3])) for r in st.session_state.regions]
+    # Chuyển BGR sang RGB cho PIL
+    frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+    pil_img = Image.fromarray(frame_rgb)
+    orig_w, orig_h = pil_img.size
 
-    if st.session_state.applied:
-        # Đã áp dụng -> Hiển thị kết quả sau khi xóa logo bằng Bilinear Border Interpolation
-        processed_frame = apply_border_interpolation(frame_bgr, regions_tuples)
-        # Vẽ viền nét mờ định vị
-        for rx, ry, rw, rh in regions_tuples:
-            cv2.rectangle(processed_frame, (rx, ry), (rx + rw, ry + rh), (53, 213, 252), 1)
-        rgb_preview = cv2.cvtColor(processed_frame, cv2.COLOR_BGR2RGB)
+    # Tính toán kích thước hiển thị vừa vặn khung hình (tối đa 900px chiều ngang)
+    max_w = 900
+    scale = min(1.0, max_w / orig_w)
+    disp_w = int(orig_w * scale)
+    disp_h = int(orig_h * scale)
+    pil_resized = pil_img.resize((disp_w, disp_h), Image.Resampling.LANCZOS)
+
+    # CHẾ ĐỘ 1: KÉO CHUỘT VẼ TRỰC TIẾP TRÊN KHUNG HÌNH (KHI CHƯA ÁP DỤNG)
+    if not st.session_state.applied:
+        if CANVAS_AVAILABLE:
+            canvas_result = st_canvas(
+                fill_color="rgba(252, 213, 53, 0.22)",  # Phủ vàng mờ
+                stroke_width=2,
+                stroke_color="#fcd535",                 # Viền vàng sang trọng
+                background_image=pil_resized,
+                update_streamlit=True,
+                height=disp_h,
+                width=disp_w,
+                drawing_mode="rect",                    # Chế độ kéo chuột vẽ hình chữ nhật
+                display_toolbar=False,                  # Ẩn thanh công cụ phụ, giữ giao diện sạch sẽ
+                key=f"canvas_draw_{st.session_state.canvas_key_id}",
+            )
+
+            # Cập nhật danh sách vùng chọn từ các hình chữ nhật người dùng vẽ
+            if canvas_result.json_data is not None:
+                objects = canvas_result.json_data.get("objects", [])
+                extracted = []
+                for obj in objects:
+                    if obj.get("type") == "rect":
+                        ox = int(obj["left"] / scale)
+                        oy = int(obj["top"] / scale)
+                        ow = int((obj["width"] * obj.get("scaleX", 1.0)) / scale)
+                        oh = int((obj["height"] * obj.get("scaleY", 1.0)) / scale)
+                        if ow > 4 and oh > 4:
+                            extracted.append((ox, oy, ow, oh))
+
+                if extracted != st.session_state.regions:
+                    st.session_state.regions = extracted
+                    st.rerun()
+        else:
+            # Fallback nếu thiếu thư viện canvas
+            st.image(pil_resized, use_column_width=True)
+            st.info("💡 Bạn có thể kéo thả chuột chọn vùng khi đã cài `streamlit-drawable-canvas`.")
+
+    # CHẾ ĐỘ 2: ĐÃ ÁP DỤNG -> HIỂN THỊ KẾT QUẢ ĐÃ XÓA LOGO BẰNG BILINEAR BORDER INTERPOLATION
     else:
-        # Chưa áp dụng -> Hiển thị khung viền vàng đang chọn
-        preview_frame = draw_preview_boxes(frame_bgr, regions_tuples)
-        rgb_preview = cv2.cvtColor(preview_frame, cv2.COLOR_BGR2RGB)
+        processed_bgr = apply_border_interpolation(frame_bgr, st.session_state.regions)
+        # Vẽ viền nét mảnh màu vàng để định vị các vùng đã xóa
+        for (rx, ry, rw, rh) in st.session_state.regions:
+            cv2.rectangle(processed_bgr, (rx, ry), (rx + rw, ry + rh), (53, 213, 252), 1)
 
-    # Hiển thị ảnh xem trước
-    st.image(rgb_preview, use_column_width=True)
+        processed_rgb = cv2.cvtColor(processed_bgr, cv2.COLOR_BGR2RGB)
+        st.image(processed_rgb, use_column_width=True)
 
-    # Video Player gốc bên dưới để người dùng có thể phát xem lại
-    with st.expander("Xem phát video gốc", expanded=False):
+    # --------------------------------------------------------------------------
+    # THANH PLAYER DƯỚI CÙNG VIDEO (Y HỆT APP DESKTOP: PLAY | TIMELINE | TIME)
+    # --------------------------------------------------------------------------
+    col_play, col_time_slider, col_time_txt = st.columns([1, 8, 2])
+
+    with col_play:
+        show_video = st.toggle("▶ Phát", value=False, help="Bật / Tắt phát video gốc")
+
+    with col_time_slider:
+        new_sec = st.slider(
+            "Timeline",
+            min_value=0.0,
+            max_value=max(0.1, float(round(info.duration, 1))),
+            value=float(current_sec),
+            step=0.1,
+            label_visibility="collapsed",
+            key="slider_timeline",
+        )
+        if abs(new_sec - current_sec) > 0.05:
+            st.session_state.current_slider_sec = new_sec
+            st.session_state.canvas_key_id += 1
+            st.rerun()
+
+    with col_time_txt:
+        cur_m, cur_s = divmod(int(current_sec), 60)
+        tot_m, tot_s = divmod(int(info.duration), 60)
+        st.markdown(
+            f"<div style='color:#aaaaaa; font-family:monospace; font-size:13px; font-weight:500; padding-top:6px;'>"
+            f"{cur_m:02d}:{cur_s:02d} / {tot_m:02d}:{tot_s:02d}</div>",
+            unsafe_allow_html=True,
+        )
+
+    # Hiển thị video player khi người dùng bật nút Phát
+    if show_video:
         st.video(video_path)
 
 
 # ==============================================================================
-# TIẾN TRÌNH XUẤT VIDEO (KHI BẤM NÚT XUẤT VIDEO)
+# 8. TIẾN TRÌNH XUẤT VIDEO
 # ==============================================================================
 if getattr(st.session_state, "trigger_export", False):
     st.session_state.trigger_export = False
@@ -517,12 +527,10 @@ if getattr(st.session_state, "trigger_export", False):
     else:
         regions_tuples = [(int(r[0]), int(r[1]), int(r[2]), int(r[3])) for r in st.session_state.regions]
 
-        # Đường dẫn file xuất tạm
         out_temp = tempfile.NamedTemporaryFile(delete=False, suffix=".mp4")
         out_temp.close()
         out_path = out_temp.name
 
-        # Tạo lệnh FFmpeg delogo đa vùng
         cmd = build_multi_delogo_cmd(
             ffmpeg_path=ffmpeg_path,
             info=st.session_state.video_info,
@@ -576,7 +584,7 @@ if getattr(st.session_state, "trigger_export", False):
 
 
 # ==============================================================================
-# HIỂN THỊ KẾT QUẢ VÀ NÚT TẢI VỀ KHI ĐÃ XUẤT XONG
+# 9. HIỂN THỊ KẾT QUẢ KHI XUẤT XONG
 # ==============================================================================
 if st.session_state.output_video_path and os.path.isfile(st.session_state.output_video_path):
     st.markdown("---")
