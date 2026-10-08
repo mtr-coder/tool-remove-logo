@@ -5,6 +5,7 @@ Thiết kế tối giản một màn hình duy nhất: Xem trực quan trên vid
 import os
 import sys
 import shutil
+import base64
 import tempfile
 import subprocess
 from typing import List, Tuple
@@ -12,10 +13,16 @@ from typing import List, Tuple
 import cv2
 import numpy as np
 import streamlit as st
+import streamlit.components.v1 as components
 
 from core.ffmpeg_utils import find_ffmpeg, creation_flags
 from core.probe import probe_video, VideoInfo
 from core.processor import build_multi_delogo_cmd, read_frame_at
+
+# Đăng ký custom component cho phép kéo thả ô trực tiếp trên màn hình video
+_COMPONENT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_cropper")
+_video_cropper = components.declare_component("video_cropper", path=_COMPONENT_DIR)
+
 
 
 # ==============================================================================
@@ -262,6 +269,19 @@ if "box_w" not in st.session_state:
 if "box_h" not in st.session_state:
     st.session_state.box_h = 70
 
+# Đồng bộ tọa độ nếu người dùng vừa kéo thả chuột trực tiếp trên video
+cropper_val = st.session_state.get("video_cropper_box")
+if cropper_val and isinstance(cropper_val, dict) and "x" in cropper_val:
+    cur_tuple = (int(cropper_val["x"]), int(cropper_val["y"]), int(cropper_val["w"]), int(cropper_val["h"]))
+    last_tuple = st.session_state.get("_last_cropper_sync")
+    if cur_tuple != last_tuple:
+        st.session_state._last_cropper_sync = cur_tuple
+        st.session_state.box_x = cur_tuple[0]
+        st.session_state.box_y = cur_tuple[1]
+        st.session_state.box_w = cur_tuple[2]
+        st.session_state.box_h = cur_tuple[3]
+
+
 
 # ==============================================================================
 # 4. TÌM KIẾM FFMPEG
@@ -341,6 +361,10 @@ if uploaded_file is not None:
         st.session_state.box_h = max(40, int(vh * 0.09))
         st.session_state.box_x = max(20, int(vw * 0.03))
         st.session_state.box_y = max(20, int(vh * 0.04))
+        st.session_state._last_cropper_sync = None
+        if "video_cropper_box" in st.session_state:
+            del st.session_state["video_cropper_box"]
+
 
 
 # ==============================================================================
@@ -467,21 +491,26 @@ else:
         if frame_bgr is None or frame_bgr.size == 0:
             frame_bgr = np.zeros((info.display_height, info.display_width, 3), dtype=np.uint8)
 
-        # Áp dụng làm mờ viền nội suy trực tiếp lên ô đang chọn
-        preview_bgr = apply_border_interpolation(frame_bgr, [region])
+        # Chuyển frame thành base64 JPEG để hiển thị trực quan
+        ok, buf = cv2.imencode(".jpg", frame_bgr, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if ok:
+            img_b64 = "data:image/jpeg;base64," + base64.b64encode(buf).decode("utf-8")
+        else:
+            img_b64 = ""
 
-        # Vẽ viền vàng viền ngoài ô để người dùng thấy rõ phạm vi ô đang bao phủ
-        rx, ry, rw, rh = region
-        cv2.rectangle(preview_bgr, (rx, ry), (rx + rw, ry + rh), (53, 213, 252), 2)
-        # 4 góc neo
-        for pt in [(rx, ry), (rx + rw, ry), (rx, ry + rh), (rx + rw, ry + rh)]:
-            cv2.circle(preview_bgr, pt, 4, (53, 213, 252), -1)
-            cv2.circle(preview_bgr, pt, 5, (0, 0, 0), 1)
-
-        preview_rgb = cv2.cvtColor(preview_bgr, cv2.COLOR_BGR2RGB)
-
-        # Hiển thị DUY NHẤT 1 khung hình sắc nét (có ô làm mờ trực tiếp lên logo)
-        st.image(preview_rgb, use_column_width=True)
+        # HIỂN THỊ TRỰC TIẾP TRÊN VIDEO: CHO PHÉP KÉO THẢ, DI CHUYỂN, RESIZE Ô XÓA LOGO BẰNG CHUỘT
+        _video_cropper(
+            image_data=img_b64,
+            box={
+                "x": int(st.session_state.box_x),
+                "y": int(st.session_state.box_y),
+                "w": int(st.session_state.box_w),
+                "h": int(st.session_state.box_h),
+            },
+            video_width=info.display_width,
+            video_height=info.display_height,
+            key="video_cropper_box",
+        )
 
         # Thanh timeline trượt chọn giây bên dưới khung hình
         col_sl, col_tx = st.columns([8, 2])

@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Video Region Selector</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      background-color: transparent;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #stage-container {
+      position: relative;
+      width: 100%;
+      margin: 0 auto;
+      background: #09090c;
+      border: 1px solid #282832;
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+      cursor: crosshair;
+    }
+    #frame-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      pointer-events: none;
+      vertical-align: middle;
+    }
+    #box {
+      position: absolute;
+      border: 2px solid #fcd535;
+      background: rgba(252, 213, 53, 0.12);
+      backdrop-filter: blur(8px) contrast(1.1);
+      -webkit-backdrop-filter: blur(8px) contrast(1.1);
+      box-shadow: 0 0 14px rgba(252, 213, 53, 0.35);
+      cursor: grab;
+      touch-action: none;
+      display: none;
+      z-index: 10;
+    }
+    #box:active {
+      cursor: grabbing;
+    }
+    #box-badge {
+      position: absolute;
+      top: -24px;
+      left: 0;
+      background: #fcd535;
+      color: #111111;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 3px 3px 0 0;
+      white-space: nowrap;
+      pointer-events: none;
+      letter-spacing: 0.2px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+      z-index: 15;
+    }
+    /* 4 Corner handles */
+    .handle {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      background: #fcd535;
+      border: 1.5px solid #111111;
+      border-radius: 2px;
+      z-index: 20;
+    }
+    .handle::after {
+      content: '';
+      position: absolute;
+      top: -6px; left: -6px; right: -6px; bottom: -6px;
+    }
+    .handle-tl { top: -6px; left: -6px; cursor: nwse-resize; }
+    .handle-tr { top: -6px; right: -6px; cursor: nesw-resize; }
+    .handle-bl { bottom: -6px; left: -6px; cursor: nesw-resize; }
+    .handle-br { bottom: -6px; right: -6px; cursor: nwse-resize; }
+
+    /* 4 Edge handles */
+    .edge {
+      position: absolute;
+      z-index: 18;
+    }
+    .edge-t { top: -5px; left: 8px; right: 8px; height: 10px; cursor: ns-resize; }
+    .edge-b { bottom: -5px; left: 8px; right: 8px; height: 10px; cursor: ns-resize; }
+    .edge-l { left: -5px; top: 8px; bottom: 8px; width: 10px; cursor: ew-resize; }
+    .edge-r { right: -5px; top: 8px; bottom: 8px; width: 10px; cursor: ew-resize; }
+
+    /* Guide text */
+    #hint-overlay {
+      position: absolute;
+      bottom: 8px;
+      left: 10px;
+      background: rgba(15, 15, 18, 0.85);
+      color: #b0b0b8;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 3px;
+      pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      z-index: 5;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage-container">
+    <img id="frame-img" alt="Video frame" />
+    <div id="box">
+      <div id="box-badge">Vùng xóa: 0 × 0 px</div>
+      <div class="handle handle-tl" data-action="resize-tl"></div>
+      <div class="handle handle-tr" data-action="resize-tr"></div>
+      <div class="handle handle-bl" data-action="resize-bl"></div>
+      <div class="handle handle-br" data-action="resize-br"></div>
+      <div class="edge edge-t" data-action="resize-t"></div>
+      <div class="edge edge-b" data-action="resize-b"></div>
+      <div class="edge edge-l" data-action="resize-l"></div>
+      <div class="edge edge-r" data-action="resize-r"></div>
+    </div>
+    <div id="hint-overlay">✦ Dùng chuột kéo ô để di chuyển | Kéo 4 góc để đổi kích thước | Kéo bên ngoài để vẽ ô mới</div>
+  </div>
+
+  <script>
+    function sendStreamlitMessage(type, data = {}) {
+      const msg = Object.assign({
+        isStreamlitMessage: true,
+        type: type,
+      }, data);
+      window.parent.postMessage(msg, "*");
+    }
+
+    const container = document.getElementById("stage-container");
+    const img = document.getElementById("frame-img");
+    const box = document.getElementById("box");
+    const badge = document.getElementById("box-badge");
+
+    let videoW = 1280;
+    let videoH = 720;
+    let currentBox = { x: 30, y: 30, w: 200, h: 70 };
+    let isInteracting = false;
+    let interactionType = null;
+    let startPoint = { x: 0, y: 0 };
+    let startBox = { x: 0, y: 0, w: 0, h: 0 };
+
+    function reportHeight() {
+      const h = container.offsetHeight;
+      if (h > 0) {
+        sendStreamlitMessage("streamlit:setFrameHeight", { height: h + 12 });
+      }
+    }
+
+    function syncBoxToDOM() {
+      const rect = container.getBoundingClientRect();
+      const dispW = rect.width;
+      const dispH = rect.height;
+      if (dispW === 0 || dispH === 0 || videoW === 0 || videoH === 0) return;
+
+      const scaleX = dispW / videoW;
+      const scaleY = dispH / videoH;
+
+      const bx = Math.round(currentBox.x * scaleX);
+      const by = Math.round(currentBox.y * scaleY);
+      const bw = Math.max(15, Math.round(currentBox.w * scaleX));
+      const bh = Math.max(15, Math.round(currentBox.h * scaleY));
+
+      box.style.display = "block";
+      box.style.left = bx + "px";
+      box.style.top = by + "px";
+      box.style.width = bw + "px";
+      box.style.height = bh + "px";
+
+      if (by < 26) {
+        badge.style.top = "4px";
+        badge.style.borderRadius = "3px";
+      } else {
+        badge.style.top = "-24px";
+        badge.style.borderRadius = "3px 3px 0 0";
+      }
+
+      badge.textContent = `Vùng xóa: ${Math.round(currentBox.w)} × ${Math.round(currentBox.h)} px`;
+    }
+
+    function emitBoxToStreamlit() {
+      const safeBox = {
+        x: Math.max(0, Math.min(videoW - 10, Math.round(currentBox.x))),
+        y: Math.max(0, Math.min(videoH - 10, Math.round(currentBox.y))),
+        w: Math.max(10, Math.min(videoW, Math.round(currentBox.w))),
+        h: Math.max(10, Math.min(videoH, Math.round(currentBox.h))),
+      };
+      sendStreamlitMessage("streamlit:setComponentValue", { value: safeBox });
+    }
+
+    window.addEventListener("message", function(event) {
+      if (!event.data || event.data.type !== "streamlit:render") return;
+      const args = event.data.args;
+      if (!args) return;
+
+      if (args.video_width) videoW = args.video_width;
+      if (args.video_height) videoH = args.video_height;
+
+      if (args.image_data && img.src !== args.image_data) {
+        img.src = args.image_data;
+      }
+
+      if (args.box && !isInteracting) {
+        currentBox = {
+          x: args.box.x || 0,
+          y: args.box.y || 0,
+          w: args.box.w || 100,
+          h: args.box.h || 50,
+        };
+        syncBoxToDOM();
+      }
+      reportHeight();
+    });
+
+    img.onload = function() {
+      reportHeight();
+      syncBoxToDOM();
+    };
+
+    window.addEventListener("resize", function() {
+      reportHeight();
+      syncBoxToDOM();
+    });
+
+    function getPointerPos(e) {
+      const rect = container.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+        dispW: rect.width,
+        dispH: rect.height,
+      };
+    }
+
+    container.addEventListener("mousedown", onPointerDown);
+    container.addEventListener("touchstart", onPointerDown, { passive: false });
+
+    function onPointerDown(e) {
+      e.preventDefault();
+      const pos = getPointerPos(e);
+      const target = e.target;
+      const action = target.getAttribute("data-action");
+
+      isInteracting = true;
+      startPoint = { x: pos.x, y: pos.y };
+
+      const scaleX = videoW / pos.dispW;
+      const scaleY = videoH / pos.dispH;
+
+      startBox = { ...currentBox };
+
+      if (action) {
+        interactionType = action;
+      } else if (target === box || box.contains(target)) {
+        interactionType = "move";
+      } else {
+        interactionType = "create";
+        currentBox.x = pos.x * scaleX;
+        currentBox.y = pos.y * scaleY;
+        currentBox.w = 10;
+        currentBox.h = 10;
+        syncBoxToDOM();
+      }
+
+      window.addEventListener("mousemove", onPointerMove);
+      window.addEventListener("touchmove", onPointerMove, { passive: false });
+      window.addEventListener("mouseup", onPointerUp);
+      window.addEventListener("touchend", onPointerUp);
+    }
+
+    function onPointerMove(e) {
+      if (!isInteracting) return;
+      e.preventDefault();
+      const pos = getPointerPos(e);
+      const dxPx = pos.x - startPoint.x;
+      const dyPx = pos.y - startPoint.y;
+
+      const scaleX = videoW / pos.dispW;
+      const scaleY = videoH / pos.dispH;
+
+      const dx = dxPx * scaleX;
+      const dy = dyPx * scaleY;
+
+      if (interactionType === "move") {
+        let nx = startBox.x + dx;
+        let ny = startBox.y + dy;
+        nx = Math.max(0, Math.min(videoW - startBox.w, nx));
+        ny = Math.max(0, Math.min(videoH - startBox.h, ny));
+        currentBox.x = nx;
+        currentBox.y = ny;
+      } else if (interactionType === "create") {
+        const curVx = pos.x * scaleX;
+        const curVy = pos.y * scaleY;
+        const startVx = startPoint.x * scaleX;
+        const startVy = startPoint.y * scaleY;
+
+        const left = Math.max(0, Math.min(startVx, curVx));
+        const top = Math.max(0, Math.min(startVy, curVy));
+        const width = Math.min(videoW - left, Math.abs(curVx - startVx));
+        const height = Math.min(videoH - top, Math.abs(curVy - startVy));
+
+        currentBox.x = left;
+        currentBox.y = top;
+        currentBox.w = Math.max(15, width);
+        currentBox.h = Math.max(15, height);
+      } else if (interactionType.startsWith("resize-")) {
+        const sub = interactionType.replace("resize-", "");
+        let nx = startBox.x;
+        let ny = startBox.y;
+        let nw = startBox.w;
+        let nh = startBox.h;
+
+        if (sub.includes("r")) {
+          nw = Math.max(20, Math.min(videoW - nx, startBox.w + dx));
+        }
+        if (sub.includes("l")) {
+          const maxLeft = startBox.x + startBox.w - 20;
+          nx = Math.max(0, Math.min(maxLeft, startBox.x + dx));
+          nw = startBox.w + (startBox.x - nx);
+        }
+        if (sub.includes("b")) {
+          nh = Math.max(15, Math.min(videoH - ny, startBox.h + dy));
+        }
+        if (sub.includes("t")) {
+          const maxTop = startBox.y + startBox.h - 15;
+          ny = Math.max(0, Math.min(maxTop, startBox.y + dy));
+          nh = startBox.h + (startBox.y - ny);
+        }
+
+        currentBox.x = nx;
+        currentBox.y = ny;
+        currentBox.w = nw;
+        currentBox.h = nh;
+      }
+
+      syncBoxToDOM();
+    }
+
+    function onPointerUp(e) {
+      if (!isInteracting) return;
+      isInteracting = false;
+      interactionType = null;
+
+      window.removeEventListener("mousemove", onPointerMove);
+      window.removeEventListener("touchmove", onPointerMove);
+      window.removeEventListener("mouseup", onPointerUp);
+      window.removeEventListener("touchend", onPointerUp);
+
+      syncBoxToDOM();
+      emitBoxToStreamlit();
+    }
+
+    sendStreamlitMessage("streamlit:componentReady", { apiVersion: 1 });
+  </script>
+</body>
+</html>
