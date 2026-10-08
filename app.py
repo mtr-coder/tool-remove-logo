@@ -266,8 +266,16 @@ if "boxes" not in st.session_state:
 
 # Đồng bộ danh sách ô từ component khi người dùng thao tác trên video
 cropper_val = st.session_state.get("video_cropper_component")
-if cropper_val and isinstance(cropper_val, dict) and "boxes" in cropper_val:
-    st.session_state.boxes = cropper_val["boxes"]
+if cropper_val:
+    if isinstance(cropper_val, list):
+        st.session_state.boxes = cropper_val
+    elif isinstance(cropper_val, dict):
+        if "boxes" in cropper_val:
+            st.session_state.boxes = cropper_val["boxes"]
+        if cropper_val.get("trigger_apply") and len(st.session_state.boxes) > 0:
+            st.session_state.applied = True
+            st.session_state.trigger_render = True
+
 
 
 
@@ -355,7 +363,7 @@ if uploaded_file is not None:
 # 6. SIDEBAR BÊN TRÁI: ĐIỀU KHIỂN Ô XÓA LOGO TRỰC QUAN
 # ==============================================================================
 with st.sidebar:
-    st.markdown('<div class="title-label">Xóa logo</div>', unsafe_allow_html=True)
+    st.markdown('<div class="title-label" style="text-align: center;">Xóa logo</div>', unsafe_allow_html=True)
 
     svg_icon = '<svg width="60" height="44" viewBox="0 0 60 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:inline-block; margin-top:4px;"><rect x="3" y="3" width="54" height="38" rx="2" stroke="#fcd535" stroke-width="1.8" stroke-dasharray="4 3" fill="rgba(252, 213, 53, 0.08)"/><line x1="30" y1="17" x2="30" y2="27" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><line x1="25" y1="22" x2="35" y2="22" stroke="#fcd535" stroke-width="2" stroke-linecap="round"/><polygon points="50,34 58,40 54,41 57,46 55,47 52,42 49,44" fill="#fcd535" stroke="#1c1c22" stroke-width="0.8"/></svg>'
     card_html = f'<div class="instruction-card">{svg_icon}<p>Bấm hoặc kéo chuột trên video<br>để tạo các ô xóa logo</p></div>'
@@ -474,13 +482,22 @@ else:
             img_b64 = ""
 
         # HIỂN THỊ TRỰC TIẾP TRÊN VIDEO: BẤM TẠO NHIỀU Ô, KÉO THẢ, DI CHUYỂN, RESIZE Ô XÓA LOGO
-        _video_cropper(
+        res_cropper = _video_cropper(
             image_data=img_b64,
             boxes=st.session_state.boxes,
             video_width=info.display_width,
             video_height=info.display_height,
             key="video_cropper_component",
         )
+        if res_cropper:
+            new_list = res_cropper if isinstance(res_cropper, list) else res_cropper.get("boxes")
+            if new_list is not None and new_list != st.session_state.boxes:
+                st.session_state.boxes = new_list
+                if isinstance(res_cropper, dict) and res_cropper.get("trigger_apply"):
+                    st.session_state.applied = True
+                    st.session_state.trigger_render = True
+                st.rerun()
+
 
         # Thanh timeline trượt chọn giây bên dưới khung hình
         col_sl, col_tx = st.columns([8, 2])
