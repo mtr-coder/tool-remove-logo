@@ -58,10 +58,25 @@ pip install -r requirements.txt
 ### Cách 1: Khởi chạy nhanh (Windows)
 Nhấp đúp chuột vào tệp `run.bat`. Script sẽ tự động kiểm tra môi trường ảo, cài đặt thư viện còn thiếu và khởi động ứng dụng.
 
-### Cách 2: Dòng lệnh
+### Cách 2: Dòng lệnh Desktop (PySide6)
 ```bash
 python main.py
 ```
+
+### Cách 3: Chạy giao diện Web (Streamlit)
+```bash
+streamlit run app.py
+```
+
+---
+
+## Triển khai lên Streamlit Cloud
+
+Dự án đã được cấu hình sẵn để triển khai trực tiếp lên [Streamlit Community Cloud](https://share.streamlit.io/):
+1. Đẩy mã nguồn lên kho lưu trữ GitHub của bạn.
+2. Đăng nhập vào Streamlit Cloud và tạo ứng dụng mới (New App).
+3. Chọn repo `tool-remove-logo`, nhánh `main`, và đặt file chính là `app.py`.
+4. Hệ thống sẽ tự động đọc `packages.txt` để cài đặt `ffmpeg` và `requirements.txt` để cài đặt thư viện cần thiết.
 
 ---
 
