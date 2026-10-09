@@ -1,532 +1,583 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Multi-Region Video Selector</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-    body {
-      background-color: transparent;
-      overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    #stage-container {
-      position: relative;
-      width: 100%;
-      margin: 0 auto;
-      background: #09090c;
-      border: 1px solid #282832;
-      border-radius: 4px;
-      overflow: hidden;
-      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
-      cursor: crosshair;
-    }
-    #frame-img {
-      display: block;
-      width: 100%;
-      height: auto;
-      pointer-events: none;
-      vertical-align: middle;
-    }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Multi-Region Video Selector</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap");
 
-    /* Các ô xóa logo */
-    .crop-box {
-      position: absolute;
-      background: rgba(252, 213, 53, 0.12);
-      backdrop-filter: blur(8px) contrast(1.1);
-      -webkit-backdrop-filter: blur(8px) contrast(1.1);
-      box-shadow: 0 0 12px rgba(252, 213, 53, 0.25);
-      cursor: grab;
-      touch-action: none;
-      z-index: 10;
-      transition: border-color 0.15s ease;
-    }
-    .crop-box.inactive {
-      border: 2px dashed #fcd535;
-      opacity: 0.9;
-      cursor: pointer;
-    }
-    .crop-box.active {
-      border: 2px solid #fcd535;
-      box-shadow: 0 0 16px rgba(252, 213, 53, 0.45);
-      z-index: 20;
-    }
-    .crop-box.active:active {
-      cursor: grabbing;
-    }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      body {
+        background-color: transparent;
+        overflow: hidden;
+        font-family:
+          "Plus Jakarta Sans",
+          "Be Vietnam Pro",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #stage-container {
+        position: relative;
+        width: 100%;
+        margin: 0 auto;
+        background: #090a0f;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+        cursor: crosshair;
+      }
+      #frame-img {
+        display: block;
+        width: 100%;
+        height: auto;
+        pointer-events: none;
+        vertical-align: middle;
+      }
 
-    /* Nút xóa ô ✕ */
-    .btn-delete-box {
-      position: absolute;
-      top: -10px;
-      right: -10px;
-      width: 20px;
-      height: 20px;
-      background: #e03131;
-      color: #ffffff;
-      font-size: 11px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 50%;
-      border: 1.5px solid #111111;
-      cursor: pointer;
-      z-index: 40;
-      transition: all 0.15s ease;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
-    }
-    .btn-delete-box:hover {
-      background: #ff4d4d;
-      transform: scale(1.15);
-    }
+      /* Các ô xóa logo - Phong cách Studio Editor */
+      .crop-box {
+        position: absolute;
+        background: rgba(245, 158, 11, 0.08);
+        backdrop-filter: blur(2px);
+        -webkit-backdrop-filter: blur(2px);
+        border-radius: 3px;
+        cursor: grab;
+        touch-action: none;
+        z-index: 10;
+        transition:
+          border-color 0.15s ease,
+          background 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+      .crop-box.inactive {
+        border: 1.5px dashed rgba(245, 158, 11, 0.75);
+        opacity: 0.88;
+        cursor: pointer;
+      }
+      .crop-box.inactive:hover {
+        border-color: #f59e0b;
+        background: rgba(245, 158, 11, 0.12);
+        opacity: 1;
+      }
+      .crop-box.active {
+        border: 1.5px solid #f59e0b;
+        background: rgba(245, 158, 11, 0.14);
+        box-shadow:
+          0 0 0 1px rgba(0, 0, 0, 0.5),
+          0 4px 16px rgba(0, 0, 0, 0.35);
+        z-index: 20;
+      }
+      .crop-box.active:active {
+        cursor: grabbing;
+      }
 
-    /* 4 Corner handles */
-    .handle {
-      position: absolute;
-      width: 12px;
-      height: 12px;
-      background: #fcd535;
-      border: 1.5px solid #111111;
-      border-radius: 2px;
-      z-index: 35;
-    }
-    .handle::after {
-      content: '';
-      position: absolute;
-      top: -6px; left: -6px; right: -6px; bottom: -6px;
-    }
-    .handle-tl { top: -6px; left: -6px; cursor: nwse-resize; }
-    .handle-tr { top: -6px; right: -6px; cursor: nesw-resize; }
-    .handle-bl { bottom: -6px; left: -6px; cursor: nesw-resize; }
-    .handle-br { bottom: -6px; right: -6px; cursor: nwse-resize; }
+      /* Nút xóa ô tối giản hình tròn */
+      .btn-delete-box {
+        position: absolute;
+        top: -9px;
+        right: -9px;
+        width: 18px;
+        height: 18px;
+        background: #181a22;
+        color: #ef4444;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        cursor: pointer;
+        z-index: 40;
+        transition: all 0.15s ease;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+      }
+      .btn-delete-box svg {
+        width: 8px;
+        height: 8px;
+        stroke: currentColor;
+      }
+      .btn-delete-box:hover {
+        background: #ef4444;
+        color: #ffffff;
+        border-color: #ef4444;
+        transform: scale(1.15);
+      }
 
-    /* 4 Edge handles */
-    .edge {
-      position: absolute;
-      z-index: 32;
-    }
-    .edge-t { top: -5px; left: 8px; right: 8px; height: 10px; cursor: ns-resize; }
-    .edge-b { bottom: -5px; left: 8px; right: 8px; height: 10px; cursor: ns-resize; }
-    .edge-l { left: -5px; top: 8px; bottom: 8px; width: 10px; cursor: ew-resize; }
-    .edge-r { right: -5px; top: 8px; bottom: 8px; width: 10px; cursor: ew-resize; }
+      /* Corner handles tinh gọn */
+      .handle {
+        position: absolute;
+        width: 8px;
+        height: 8px;
+        background: #f59e0b;
+        border: 1.5px solid #090a0f;
+        border-radius: 2px;
+        z-index: 35;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+      }
+      .handle::after {
+        content: "";
+        position: absolute;
+        top: -6px;
+        left: -6px;
+        right: -6px;
+        bottom: -6px;
+      }
+      .handle-tl {
+        top: -5px;
+        left: -5px;
+        cursor: nwse-resize;
+      }
+      .handle-tr {
+        top: -5px;
+        right: -5px;
+        cursor: nesw-resize;
+      }
+      .handle-bl {
+        bottom: -5px;
+        left: -5px;
+        cursor: nesw-resize;
+      }
+      .handle-br {
+        bottom: -5px;
+        right: -5px;
+        cursor: nwse-resize;
+      }
 
-    /* Thanh điều khiển bên dưới video */
-    #bar-overlay {
-      position: absolute;
-      bottom: 8px;
-      left: 10px;
-      right: 10px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      pointer-events: none;
-      z-index: 50;
-    }
-    #hint-overlay {
-      background: rgba(15, 15, 18, 0.88);
-      color: #b0b0b8;
-      font-size: 11px;
-      font-weight: 500;
-      padding: 5px 12px;
-      border-radius: 3px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.5);
-    }
-    #btn-apply-overlay {
-      pointer-events: auto;
-      background: #fcd535;
-      color: #111111;
-      border: none;
-      border-radius: 3px;
-      font-size: 12px;
-      font-weight: 700;
-      padding: 6px 14px;
-      cursor: pointer;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.6);
-      transition: all 0.15s ease;
-      display: none;
-    }
-    #btn-apply-overlay:hover {
-      background: #ffe054;
-      transform: translateY(-1px);
-    }
-  </style>
-</head>
-<body>
-  <div id="stage-container">
-    <img id="frame-img" alt="Video frame" />
-    <div id="boxes-layer"></div>
-    <div id="bar-overlay">
-      <div id="hint-overlay">Bấm hoặc kéo chuột trên video để tạo ô xóa logo (hỗ trợ nhiều ô cùng lúc)</div>
-      <button id="btn-apply-overlay">Áp dụng xóa logo</button>
+      /* Edge handles */
+      .edge {
+        position: absolute;
+        z-index: 32;
+      }
+      .edge-t {
+        top: -4px;
+        left: 8px;
+        right: 8px;
+        height: 8px;
+        cursor: ns-resize;
+      }
+      .edge-b {
+        bottom: -4px;
+        left: 8px;
+        right: 8px;
+        height: 8px;
+        cursor: ns-resize;
+      }
+      .edge-l {
+        left: -4px;
+        top: 8px;
+        bottom: 8px;
+        width: 8px;
+        cursor: ew-resize;
+      }
+      .edge-r {
+        right: -4px;
+        top: 8px;
+        bottom: 8px;
+        width: 8px;
+        cursor: ew-resize;
+      }
+
+    </style>
+  </head>
+  <body>
+    <div id="stage-container">
+      <img id="frame-img" alt="Video frame" />
+      <div id="boxes-layer"></div>
     </div>
-  </div>
 
-  <script>
-    function sendStreamlitMessage(type, data = {}) {
-      const msg = Object.assign({
-        isStreamlitMessage: true,
-        type: type,
-      }, data);
-      window.parent.postMessage(msg, "*");
-    }
-
-    const container = document.getElementById("stage-container");
-    const img = document.getElementById("frame-img");
-    const boxesLayer = document.getElementById("boxes-layer");
-    const hintOverlay = document.getElementById("hint-overlay");
-    const btnApplyOverlay = document.getElementById("btn-apply-overlay");
-
-    let videoW = 1280;
-    let videoH = 720;
-    let boxes = []; // Mảng danh sách các ô: [{ id: 1, x, y, w, h }, ...]
-    let activeBoxId = null; // ID ô đang được chọn để chỉnh sửa
-    let nextId = 1;
-
-    let isInteracting = false;
-    let interactionType = null; // 'move', 'resize-tl', 'resize-tr', etc., or 'create'
-    let startPoint = { x: 0, y: 0 };
-    let startBox = null;
-    let dragDistance = 0;
-
-    function reportHeight() {
-      const h = container.offsetHeight;
-      if (h > 0) {
-        sendStreamlitMessage("streamlit:setFrameHeight", { height: h + 12 });
+    <script>
+      function sendStreamlitMessage(type, data = {}) {
+        const msg = Object.assign(
+          {
+            isStreamlitMessage: true,
+            type: type,
+          },
+          data,
+        );
+        window.parent.postMessage(msg, "*");
       }
-    }
 
-    function emitBoxesToStreamlit(triggerApply = false) {
-      // Làm sạch và chuẩn hóa tọa độ
-      const cleanBoxes = boxes.map((b, i) => ({
-        id: b.id || (i + 1),
-        x: Math.max(0, Math.min(videoW - 10, Math.round(b.x))),
-        y: Math.max(0, Math.min(videoH - 10, Math.round(b.y))),
-        w: Math.max(15, Math.min(videoW, Math.round(b.w))),
-        h: Math.max(15, Math.min(videoH, Math.round(b.h))),
-      }));
+      const container = document.getElementById("stage-container");
+      const img = document.getElementById("frame-img");
+      const boxesLayer = document.getElementById("boxes-layer");
 
-      // QUAN TRỌNG: Streamlit component API yêu cầu thuộc tính 'value' trong message payload
-      sendStreamlitMessage("streamlit:setComponentValue", {
-        value: {
-          boxes: cleanBoxes,
-          trigger_apply: triggerApply,
+      let videoW = 1280;
+      let videoH = 720;
+      let boxes = []; // Mảng danh sách các ô: [{ id: 1, x, y, w, h }, ...]
+      let activeBoxId = null; // ID ô đang được chọn để chỉnh sửa
+      let nextId = 1;
+
+      let isInteracting = false;
+      let interactionType = null; // 'move', 'resize-tl', 'resize-tr', etc., or 'create'
+      let startPoint = { x: 0, y: 0 };
+      let startBox = null;
+      let dragDistance = 0;
+
+      function reportHeight() {
+        const h = container.offsetHeight;
+        if (h > 0) {
+          sendStreamlitMessage("streamlit:setFrameHeight", { height: h + 12 });
         }
-      });
-    }
-
-    btnApplyOverlay.addEventListener("click", function(e) {
-      e.stopPropagation();
-      emitBoxesToStreamlit(true);
-    });
-
-    function renderBoxes() {
-      const rect = container.getBoundingClientRect();
-      const dispW = rect.width;
-      const dispH = rect.height;
-      if (dispW === 0 || dispH === 0 || videoW === 0 || videoH === 0) return;
-
-      const scaleX = dispW / videoW;
-      const scaleY = dispH / videoH;
-
-      boxesLayer.innerHTML = "";
-
-      // Cập nhật câu gợi ý & nút Áp dụng trực tiếp trên video
-      if (boxes.length === 0) {
-        hintOverlay.textContent = "Bấm hoặc kéo chuột trên video để tạo ô xóa logo đầu tiên";
-        btnApplyOverlay.style.display = "none";
-      } else {
-        hintOverlay.textContent = `Đang có ${boxes.length} ô | Bấm vùng khác để thêm ô mới | Bấm ✕ để xóa ô`;
-        btnApplyOverlay.style.display = "block";
-        btnApplyOverlay.textContent = `Áp dụng xóa logo (${boxes.length} ô)`;
       }
 
-      boxes.forEach((b, idx) => {
-        const bx = Math.round(b.x * scaleX);
-        const by = Math.round(b.y * scaleY);
-        const bw = Math.max(18, Math.round(b.w * scaleX));
-        const bh = Math.max(18, Math.round(b.h * scaleY));
+      let emitTimer = null;
+      let lastEmittedBoxesJson = "";
 
-        const boxEl = document.createElement("div");
-        boxEl.className = "crop-box " + (b.id === activeBoxId ? "active" : "inactive");
-        boxEl.id = "box-" + b.id;
-        boxEl.style.left = bx + "px";
-        boxEl.style.top = by + "px";
-        boxEl.style.width = bw + "px";
-        boxEl.style.height = bh + "px";
-        boxEl.setAttribute("data-box-id", b.id);
+      function _doEmit(triggerApply = false) {
+        const cleanBoxes = boxes.map((b, i) => ({
+          id: b.id || i + 1,
+          x: Math.max(0, Math.min(videoW - 10, Math.round(b.x))),
+          y: Math.max(0, Math.min(videoH - 10, Math.round(b.y))),
+          w: Math.max(15, Math.min(videoW, Math.round(b.w))),
+          h: Math.max(15, Math.min(videoH, Math.round(b.h))),
+        }));
 
-        // Nút xóa ô ✕
-        const btnDel = document.createElement("div");
-        btnDel.className = "btn-delete-box";
-        btnDel.textContent = "✕";
-        btnDel.title = "Xóa ô này";
-        btnDel.setAttribute("data-delete-id", b.id);
-        btnDel.addEventListener("mousedown", function(e) {
-          e.stopPropagation();
-          deleteBox(b.id);
+        lastEmittedBoxesJson = JSON.stringify(cleanBoxes);
+
+        sendStreamlitMessage("streamlit:setComponentValue", {
+          value: {
+            boxes: cleanBoxes,
+            trigger_apply: triggerApply,
+          },
         });
-        boxEl.appendChild(btnDel);
+      }
 
-        // Nếu là ô đang active -> hiển thị 4 góc và 4 cạnh để resize
-        if (b.id === activeBoxId) {
-          const handles = ["tl", "tr", "bl", "br"];
-          handles.forEach(h => {
-            const hEl = document.createElement("div");
-            hEl.className = `handle handle-${h}`;
-            hEl.setAttribute("data-action", `resize-${h}`);
-            hEl.setAttribute("data-box-id", b.id);
-            boxEl.appendChild(hEl);
-          });
-
-          const edges = ["t", "b", "l", "r"];
-          edges.forEach(e => {
-            const eEl = document.createElement("div");
-            eEl.className = `edge edge-${e}`;
-            eEl.setAttribute("data-action", `resize-${e}`);
-            eEl.setAttribute("data-box-id", b.id);
-            boxEl.appendChild(eEl);
-          });
+      function emitBoxesToStreamlit(triggerApply = false) {
+        if (triggerApply) {
+          if (emitTimer) clearTimeout(emitTimer);
+          _doEmit(true);
+          return;
         }
-
-        boxesLayer.appendChild(boxEl);
-      });
-    }
-
-    function deleteBox(id) {
-      boxes = boxes.filter(b => b.id !== id);
-      if (activeBoxId === id) {
-        activeBoxId = boxes.length > 0 ? boxes[boxes.length - 1].id : null;
-      }
-      renderBoxes();
-      emitBoxesToStreamlit(false);
-    }
-
-    // Nhận dữ liệu render từ Python Streamlit
-    window.addEventListener("message", function(event) {
-      if (!event.data || event.data.type !== "streamlit:render") return;
-      const args = event.data.args;
-      if (!args) return;
-
-      if (args.video_width) videoW = args.video_width;
-      if (args.video_height) videoH = args.video_height;
-
-      if (args.image_data && img.src !== args.image_data) {
-        img.src = args.image_data;
+        if (emitTimer) clearTimeout(emitTimer);
+        emitTimer = setTimeout(() => {
+          _doEmit(false);
+        }, 300);
       }
 
-      // Nhận danh sách boxes khởi tạo hoặc từ backend
-      if (args.boxes !== undefined && !isInteracting) {
-        boxes = Array.isArray(args.boxes) ? args.boxes.map((b, i) => ({
-          id: b.id || (i + 1),
-          x: b.x || 0,
-          y: b.y || 0,
-          w: b.w || 150,
-          h: b.h || 50,
-        })) : [];
 
-        if (boxes.length > 0) {
-          nextId = Math.max(...boxes.map(b => b.id || 0)) + 1;
-          if (!boxes.some(b => b.id === activeBoxId)) {
-            activeBoxId = boxes[boxes.length - 1].id;
+      function renderBoxes() {
+        const rect = container.getBoundingClientRect();
+        const dispW = rect.width;
+        const dispH = rect.height;
+        if (dispW === 0 || dispH === 0 || videoW === 0 || videoH === 0) return;
+
+        const scaleX = dispW / videoW;
+        const scaleY = dispH / videoH;
+
+        boxesLayer.innerHTML = "";
+
+
+        boxes.forEach((b, idx) => {
+          const bx = Math.round(b.x * scaleX);
+          const by = Math.round(b.y * scaleY);
+          const bw = Math.max(18, Math.round(b.w * scaleX));
+          const bh = Math.max(18, Math.round(b.h * scaleY));
+
+          const boxEl = document.createElement("div");
+          boxEl.className =
+            "crop-box " + (b.id === activeBoxId ? "active" : "inactive");
+          boxEl.id = "box-" + b.id;
+          boxEl.style.left = bx + "px";
+          boxEl.style.top = by + "px";
+          boxEl.style.width = bw + "px";
+          boxEl.style.height = bh + "px";
+          boxEl.setAttribute("data-box-id", b.id);
+
+          // Nút xóa ô tối giản với biểu tượng vector sắc nét
+          const btnDel = document.createElement("div");
+          btnDel.className = "btn-delete-box";
+          btnDel.innerHTML =
+            '<svg viewBox="0 0 10 10"><line x1="2" y1="2" x2="8" y2="8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="8" y1="2" x2="2" y2="8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+          btnDel.title = "Xóa vùng này";
+          btnDel.setAttribute("data-delete-id", b.id);
+          btnDel.addEventListener("mousedown", function (e) {
+            e.stopPropagation();
+            deleteBox(b.id);
+          });
+          boxEl.appendChild(btnDel);
+
+          // Nếu là ô đang active -> hiển thị 4 góc và 4 cạnh để resize
+          if (b.id === activeBoxId) {
+            const handles = ["tl", "tr", "bl", "br"];
+            handles.forEach((h) => {
+              const hEl = document.createElement("div");
+              hEl.className = `handle handle-${h}`;
+              hEl.setAttribute("data-action", `resize-${h}`);
+              hEl.setAttribute("data-box-id", b.id);
+              boxEl.appendChild(hEl);
+            });
+
+            const edges = ["t", "b", "l", "r"];
+            edges.forEach((e) => {
+              const eEl = document.createElement("div");
+              eEl.className = `edge edge-${e}`;
+              eEl.setAttribute("data-action", `resize-${e}`);
+              eEl.setAttribute("data-box-id", b.id);
+              boxEl.appendChild(eEl);
+            });
           }
-        } else {
-          activeBoxId = null;
-          nextId = 1;
+
+          boxesLayer.appendChild(boxEl);
+        });
+      }
+
+      function deleteBox(id) {
+        boxes = boxes.filter((b) => b.id !== id);
+        if (activeBoxId === id) {
+          activeBoxId = boxes.length > 0 ? boxes[boxes.length - 1].id : null;
         }
         renderBoxes();
+        emitBoxesToStreamlit(false);
       }
-      reportHeight();
-    });
 
-    img.onload = function() {
-      reportHeight();
-      renderBoxes();
-    };
+      // Nhận dữ liệu render từ Python Streamlit
+      window.addEventListener("message", function (event) {
+        if (!event.data || event.data.type !== "streamlit:render") return;
+        const args = event.data.args;
+        if (!args) return;
 
-    window.addEventListener("resize", function() {
-      reportHeight();
-      renderBoxes();
-    });
+        if (args.video_width) videoW = args.video_width;
+        if (args.video_height) videoH = args.video_height;
 
-    // Bắt sự kiện phím Delete/Backspace để xóa ô active
-    window.addEventListener("keydown", function(e) {
-      if ((e.key === "Delete" || e.key === "Backspace") && activeBoxId) {
-        deleteBox(activeBoxId);
-      }
-    });
+        if (args.image_data && img.src !== args.image_data) {
+          img.src = args.image_data;
+        }
 
-    function getPointerPos(e) {
-      const rect = container.getBoundingClientRect();
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-      return {
-        x: clientX - rect.left,
-        y: clientY - rect.top,
-        dispW: rect.width,
-        dispH: rect.height,
+        // Nhận danh sách boxes khởi tạo hoặc từ backend
+        if (args.boxes !== undefined && !isInteracting) {
+          const incomingClean = Array.isArray(args.boxes)
+            ? args.boxes.map((b, i) => ({
+                id: b.id || i + 1,
+                x: Math.max(0, Math.min(videoW - 10, Math.round(b.x || 0))),
+                y: Math.max(0, Math.min(videoH - 10, Math.round(b.y || 0))),
+                w: Math.max(15, Math.min(videoW, Math.round(b.w || 150))),
+                h: Math.max(15, Math.min(videoH, Math.round(b.h || 50))),
+              }))
+            : [];
+          const incomingJson = JSON.stringify(incomingClean);
+
+          // Nếu dữ liệu gửi xuống trùng khớp với những gì component vừa gửi lên:
+          // GIỮ NGUYÊN DOM HIỆN TẠI, TUYỆT ĐỐI KHÔNG XÓA VẼ LẠI ĐỂ TRÁNH GIẬT/NHÁY!
+          if (incomingJson !== lastEmittedBoxesJson) {
+            boxes = incomingClean;
+            if (boxes.length > 0) {
+              nextId = Math.max(...boxes.map((b) => b.id || 0)) + 1;
+              if (!boxes.some((b) => b.id === activeBoxId)) {
+                activeBoxId = boxes[boxes.length - 1].id;
+              }
+            } else {
+              activeBoxId = null;
+              nextId = 1;
+            }
+            renderBoxes();
+          }
+        }
+        reportHeight();
+      });
+
+      img.onload = function () {
+        reportHeight();
+        renderBoxes();
       };
-    }
 
-    container.addEventListener("mousedown", onPointerDown);
-    container.addEventListener("touchstart", onPointerDown, { passive: false });
-
-    function onPointerDown(e) {
-      // Nếu bấm vào nút delete hoặc nút apply thì không can thiệp
-      if (e.target.closest(".btn-delete-box") || e.target.closest("#btn-apply-overlay")) return;
-
-      e.preventDefault();
-      const pos = getPointerPos(e);
-      const target = e.target;
-      const action = target.getAttribute("data-action");
-      const boxParent = target.closest(".crop-box");
-
-      isInteracting = true;
-      dragDistance = 0;
-      startPoint = { x: pos.x, y: pos.y };
-
-      const scaleX = videoW / pos.dispW;
-      const scaleY = videoH / pos.dispH;
-
-      if (action) {
-        interactionType = action;
-        const b = boxes.find(x => x.id === activeBoxId);
-        startBox = b ? { ...b } : null;
-      } else if (boxParent) {
-        const boxId = parseInt(boxParent.getAttribute("data-box-id"), 10);
-        activeBoxId = boxId;
-        interactionType = "move";
-        const b = boxes.find(x => x.id === activeBoxId);
-        startBox = b ? { ...b } : null;
+      window.addEventListener("resize", function () {
+        reportHeight();
         renderBoxes();
-      } else {
-        interactionType = "create";
-        const newBoxObj = {
-          id: nextId++,
-          x: pos.x * scaleX,
-          y: pos.y * scaleY,
-          w: 10,
-          h: 10,
+      });
+
+      // Bắt sự kiện phím Delete/Backspace để xóa ô active
+      window.addEventListener("keydown", function (e) {
+        if ((e.key === "Delete" || e.key === "Backspace") && activeBoxId) {
+          deleteBox(activeBoxId);
+        }
+      });
+
+      function getPointerPos(e) {
+        const rect = container.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+          x: clientX - rect.left,
+          y: clientY - rect.top,
+          dispW: rect.width,
+          dispH: rect.height,
         };
-        boxes.push(newBoxObj);
-        activeBoxId = newBoxObj.id;
-        startBox = { ...newBoxObj };
+      }
+
+      container.addEventListener("mousedown", onPointerDown);
+      container.addEventListener("touchstart", onPointerDown, {
+        passive: false,
+      });
+
+      function onPointerDown(e) {
+        // Nếu bấm vào nút delete hoặc nút apply thì không can thiệp
+        if (
+          e.target.closest(".btn-delete-box") ||
+          e.target.closest("#btn-apply-overlay")
+        )
+          return;
+
+        e.preventDefault();
+        const pos = getPointerPos(e);
+        const target = e.target;
+        const action = target.getAttribute("data-action");
+        const boxParent = target.closest(".crop-box");
+
+        isInteracting = true;
+        dragDistance = 0;
+        startPoint = { x: pos.x, y: pos.y };
+
+        const scaleX = videoW / pos.dispW;
+        const scaleY = videoH / pos.dispH;
+
+        if (action) {
+          interactionType = action;
+          const b = boxes.find((x) => x.id === activeBoxId);
+          startBox = b ? { ...b } : null;
+        } else if (boxParent) {
+          const boxId = parseInt(boxParent.getAttribute("data-box-id"), 10);
+          activeBoxId = boxId;
+          interactionType = "move";
+          const b = boxes.find((x) => x.id === activeBoxId);
+          startBox = b ? { ...b } : null;
+          renderBoxes();
+        } else {
+          interactionType = "create";
+          const newBoxObj = {
+            id: nextId++,
+            x: pos.x * scaleX,
+            y: pos.y * scaleY,
+            w: 10,
+            h: 10,
+          };
+          boxes.push(newBoxObj);
+          activeBoxId = newBoxObj.id;
+          startBox = { ...newBoxObj };
+          renderBoxes();
+        }
+
+        window.addEventListener("mousemove", onPointerMove);
+        window.addEventListener("touchmove", onPointerMove, { passive: false });
+        window.addEventListener("mouseup", onPointerUp);
+        window.addEventListener("touchend", onPointerUp);
+      }
+
+      function onPointerMove(e) {
+        if (!isInteracting || !activeBoxId) return;
+        e.preventDefault();
+        const pos = getPointerPos(e);
+        const dxPx = pos.x - startPoint.x;
+        const dyPx = pos.y - startPoint.y;
+        dragDistance = Math.hypot(dxPx, dyPx);
+
+        const scaleX = videoW / pos.dispW;
+        const scaleY = videoH / pos.dispH;
+
+        const dx = dxPx * scaleX;
+        const dy = dyPx * scaleY;
+
+        const curBox = boxes.find((b) => b.id === activeBoxId);
+        if (!curBox || !startBox) return;
+
+        if (interactionType === "move") {
+          let nx = startBox.x + dx;
+          let ny = startBox.y + dy;
+          nx = Math.max(0, Math.min(videoW - startBox.w, nx));
+          ny = Math.max(0, Math.min(videoH - startBox.h, ny));
+          curBox.x = nx;
+          curBox.y = ny;
+        } else if (interactionType === "create") {
+          const curVx = pos.x * scaleX;
+          const curVy = pos.y * scaleY;
+          const startVx = startPoint.x * scaleX;
+          const startVy = startPoint.y * scaleY;
+
+          const left = Math.max(0, Math.min(startVx, curVx));
+          const top = Math.max(0, Math.min(startVy, curVy));
+          const width = Math.min(videoW - left, Math.abs(curVx - startVx));
+          const height = Math.min(videoH - top, Math.abs(curVy - startVy));
+
+          curBox.x = left;
+          curBox.y = top;
+          curBox.w = Math.max(15, width);
+          curBox.h = Math.max(15, height);
+        } else if (interactionType.startsWith("resize-")) {
+          const sub = interactionType.replace("resize-", "");
+          let nx = startBox.x;
+          let ny = startBox.y;
+          let nw = startBox.w;
+          let nh = startBox.h;
+
+          if (sub.includes("r")) {
+            nw = Math.max(20, Math.min(videoW - nx, startBox.w + dx));
+          }
+          if (sub.includes("l")) {
+            const maxLeft = startBox.x + startBox.w - 20;
+            nx = Math.max(0, Math.min(maxLeft, startBox.x + dx));
+            nw = startBox.w + (startBox.x - nx);
+          }
+          if (sub.includes("b")) {
+            nh = Math.max(15, Math.min(videoH - ny, startBox.h + dy));
+          }
+          if (sub.includes("t")) {
+            const maxTop = startBox.y + startBox.h - 15;
+            ny = Math.max(0, Math.min(maxTop, startBox.y + dy));
+            nh = startBox.h + (startBox.y - ny);
+          }
+
+          curBox.x = nx;
+          curBox.y = ny;
+          curBox.w = nw;
+          curBox.h = nh;
+        }
+
         renderBoxes();
       }
 
-      window.addEventListener("mousemove", onPointerMove);
-      window.addEventListener("touchmove", onPointerMove, { passive: false });
-      window.addEventListener("mouseup", onPointerUp);
-      window.addEventListener("touchend", onPointerUp);
-    }
+      function onPointerUp(e) {
+        if (!isInteracting) return;
+        isInteracting = false;
 
-    function onPointerMove(e) {
-      if (!isInteracting || !activeBoxId) return;
-      e.preventDefault();
-      const pos = getPointerPos(e);
-      const dxPx = pos.x - startPoint.x;
-      const dyPx = pos.y - startPoint.y;
-      dragDistance = Math.hypot(dxPx, dyPx);
+        window.removeEventListener("mousemove", onPointerMove);
+        window.removeEventListener("touchmove", onPointerMove);
+        window.removeEventListener("mouseup", onPointerUp);
+        window.removeEventListener("touchend", onPointerUp);
 
-      const scaleX = videoW / pos.dispW;
-      const scaleY = videoH / pos.dispH;
+        const curBox = boxes.find((b) => b.id === activeBoxId);
 
-      const dx = dxPx * scaleX;
-      const dy = dyPx * scaleY;
-
-      const curBox = boxes.find(b => b.id === activeBoxId);
-      if (!curBox || !startBox) return;
-
-      if (interactionType === "move") {
-        let nx = startBox.x + dx;
-        let ny = startBox.y + dy;
-        nx = Math.max(0, Math.min(videoW - startBox.w, nx));
-        ny = Math.max(0, Math.min(videoH - startBox.h, ny));
-        curBox.x = nx;
-        curBox.y = ny;
-      } else if (interactionType === "create") {
-        const curVx = pos.x * scaleX;
-        const curVy = pos.y * scaleY;
-        const startVx = startPoint.x * scaleX;
-        const startVy = startPoint.y * scaleY;
-
-        const left = Math.max(0, Math.min(startVx, curVx));
-        const top = Math.max(0, Math.min(startVy, curVy));
-        const width = Math.min(videoW - left, Math.abs(curVx - startVx));
-        const height = Math.min(videoH - top, Math.abs(curVy - startVy));
-
-        curBox.x = left;
-        curBox.y = top;
-        curBox.w = Math.max(15, width);
-        curBox.h = Math.max(15, height);
-      } else if (interactionType.startsWith("resize-")) {
-        const sub = interactionType.replace("resize-", "");
-        let nx = startBox.x;
-        let ny = startBox.y;
-        let nw = startBox.w;
-        let nh = startBox.h;
-
-        if (sub.includes("r")) {
-          nw = Math.max(20, Math.min(videoW - nx, startBox.w + dx));
-        }
-        if (sub.includes("l")) {
-          const maxLeft = startBox.x + startBox.w - 20;
-          nx = Math.max(0, Math.min(maxLeft, startBox.x + dx));
-          nw = startBox.w + (startBox.x - nx);
-        }
-        if (sub.includes("b")) {
-          nh = Math.max(15, Math.min(videoH - ny, startBox.h + dy));
-        }
-        if (sub.includes("t")) {
-          const maxTop = startBox.y + startBox.h - 15;
-          ny = Math.max(0, Math.min(maxTop, startBox.y + dy));
-          nh = startBox.h + (startBox.y - ny);
+        // Nếu click chuột nhanh (< 6px) ở chế độ create -> tạo ô kích thước chuẩn quanh con trỏ
+        if (interactionType === "create" && dragDistance < 6 && curBox) {
+          const defW = Math.max(80, Math.round(videoW * 0.2));
+          const defH = Math.max(35, Math.round(videoH * 0.08));
+          curBox.x = Math.max(
+            0,
+            Math.min(videoW - defW, Math.round(curBox.x - defW / 2)),
+          );
+          curBox.y = Math.max(
+            0,
+            Math.min(videoH - defH, Math.round(curBox.y - defH / 2)),
+          );
+          curBox.w = defW;
+          curBox.h = defH;
         }
 
-        curBox.x = nx;
-        curBox.y = ny;
-        curBox.w = nw;
-        curBox.h = nh;
+        interactionType = null;
+        renderBoxes();
+        emitBoxesToStreamlit(false);
       }
 
-      renderBoxes();
-    }
-
-    function onPointerUp(e) {
-      if (!isInteracting) return;
-      isInteracting = false;
-
-      window.removeEventListener("mousemove", onPointerMove);
-      window.removeEventListener("touchmove", onPointerMove);
-      window.removeEventListener("mouseup", onPointerUp);
-      window.removeEventListener("touchend", onPointerUp);
-
-      const curBox = boxes.find(b => b.id === activeBoxId);
-
-      // Nếu click chuột nhanh (< 6px) ở chế độ create -> tạo ô kích thước chuẩn quanh con trỏ
-      if (interactionType === "create" && dragDistance < 6 && curBox) {
-        const defW = Math.max(80, Math.round(videoW * 0.20));
-        const defH = Math.max(35, Math.round(videoH * 0.08));
-        curBox.x = Math.max(0, Math.min(videoW - defW, Math.round(curBox.x - defW / 2)));
-        curBox.y = Math.max(0, Math.min(videoH - defH, Math.round(curBox.y - defH / 2)));
-        curBox.w = defW;
-        curBox.h = defH;
-      }
-
-      interactionType = null;
-      renderBoxes();
-      emitBoxesToStreamlit(false);
-    }
-
-    sendStreamlitMessage("streamlit:componentReady", { apiVersion: 1 });
-  </script>
-</body>
+      sendStreamlitMessage("streamlit:componentReady", { apiVersion: 1 });
+    </script>
+  </body>
 </html>
