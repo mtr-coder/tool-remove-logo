@@ -10,6 +10,12 @@ echo.
 
 REM 1. Kiem tra moi truong ao
 if exist "venv\Scripts\activate.bat" (
+    venv\Scripts\python.exe --version >nul 2>&1
+    if errorlevel 1 (
+        echo [LOI] Moi truong ao venv bi loi duong dan Python! Hay chay run.bat de tu dong sua lai.
+        pause
+        exit /b 1
+    )
     call "venv\Scripts\activate.bat"
 ) else (
     where python >nul 2>&1

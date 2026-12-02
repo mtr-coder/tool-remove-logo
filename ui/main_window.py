@@ -266,8 +266,15 @@ class MainWindow(QMainWindow):
         if not self._ffprobe_path:
             self._setup_ffmpeg()
             if not self._ffprobe_path:
-                QMessageBox.warning(self, "Thiếu FFmpeg", "Không tìm thấy ffmpeg/ffprobe. Vui lòng đặt ffmpeg.exe và ffprobe.exe vào thư mục 'ffmpeg' cạnh app.")
-                return
+                from ui.widgets import FFmpegDialog
+                dlg = FFmpegDialog(self)
+                if dlg.exec() and dlg.selected_path:
+                    ff, fp = find_ffmpeg(dlg.selected_path)
+                    if ff and fp:
+                        self._ffmpeg_path = ff
+                        self._ffprobe_path = fp
+                if not self._ffprobe_path:
+                    return
 
         self._video_path = file_path
         self._lbl_video_name.setText(os.path.basename(file_path))

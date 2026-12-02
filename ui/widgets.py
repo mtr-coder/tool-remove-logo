@@ -354,18 +354,14 @@ class FFmpegDialog(QDialog):
         lay = QVBoxLayout(self)
 
         msg = QLabel(
-            "<h3>Không tìm thấy FFmpeg / ffprobe!</h3>"
-            "<p>Chương trình cần <b>FFmpeg</b> để xử lý video.</p>"
-            "<p><b>Cách cài đặt:</b></p>"
-            "<ol>"
-            "<li>Tải FFmpeg tại <a href='https://ffmpeg.org/download.html'>ffmpeg.org</a></li>"
-            "<li><b>Windows:</b> tải bản essentials/full, giải nén, "
-            "copy <code>ffmpeg.exe</code> và <code>ffprobe.exe</code> "
-            "vào thư mục <code>ffmpeg/</code> cạnh chương trình này.</li>"
-            "<li><b>macOS:</b> <code>brew install ffmpeg</code></li>"
-            "<li><b>Linux:</b> <code>sudo apt install ffmpeg</code></li>"
-            "</ol>"
-            "<p>Hoặc bấm nút bên dưới để chỉ đường dẫn thủ công:</p>"
+            "<h3>⚠ Không tìm thấy FFmpeg / ffprobe!</h3>"
+            "<p>Chương trình cần <b>FFmpeg</b> để đọc thông tin và xử lý xóa logo trên video.</p>"
+            "<p><b>Cách khắc phục đơn giản nhất:</b></p>"
+            "<ul>"
+            "<li>Đóng ứng dụng và chạy lại file <b>run.bat</b> (hoặc chạy lệnh <code>python download_ffmpeg.py</code>). Hệ thống sẽ tự động tải và cài đặt FFmpeg cho bạn.</li>"
+            "<li>Hoặc tải thủ công từ <a href='https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'>Gyan.dev FFmpeg</a>, sau đó copy <code>ffmpeg.exe</code> và <code>ffprobe.exe</code> vào thư mục <code>ffmpeg/</code> cạnh ứng dụng.</li>"
+            "</ul>"
+            "<p>Nếu bạn đã có sẵn FFmpeg trên máy, hãy bấm nút chọn thư mục bên dưới:</p>"
         )
         msg.setWordWrap(True)
         msg.setOpenExternalLinks(True)

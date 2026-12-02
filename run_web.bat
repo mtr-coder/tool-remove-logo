@@ -9,6 +9,12 @@ echo ======================================================
 echo.
 
 if exist "venv\Scripts\activate.bat" (
+    venv\Scripts\python.exe --version >nul 2>&1
+    if errorlevel 1 (
+        echo [!] Moi truong ao venv bi loi duong dan Python. Vui long chay run.bat de tu dong khoi phuc venv.
+        pause
+        exit /b 1
+    )
     call "venv\Scripts\activate.bat"
 )
 
